@@ -224,3 +224,6 @@
 
 /* Keep scrollable Layer controls above sibling map buttons while open. */
 .tg-map-controls:has(.tg-map-settings[open]) { z-index:1155; }
+
+.resident-map[data-map-theme=dark],.resident-map[data-map-theme=dark] .leaflet-container{background:#17282f;}
+.tg-map-download-link{font-weight:700;min-height:2.6rem;display:flex;align-items:center;padding:.3rem .6rem;border:1px solid var(--line,#dedbd5);border-radius:.65rem;background:var(--surface,#fffefa);}

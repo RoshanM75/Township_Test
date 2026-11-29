@@ -38,7 +38,7 @@ export default function SavedWalks({ library, profile, pace, area, reports, onCh
         <button className="tg-btn" onClick={() => remove('packs',pack.id)}><Trash2 size={18} aria-hidden />Remove saved pack</button>
     </div>; }
     return <div className="tg-stack">
-        <h1 className="tg-h2">Saved for your next walk</h1><p className="tg-small">Walk packs, history and feedback stay in this browser on this device. Clearing site data removes them; download packs you want to keep.</p>
+        <a className="tg-btn" href={sitePath(`/offline-neighbourhoods.html?area=${area}`)}><Download size={20} aria-hidden />Offline neighbourhood maps</a><p className="tg-small">Download a mapped area once and plan new routes without internet.</p><h1 className="tg-h2">Saved for your next walk</h1><p className="tg-small">Walk packs, history and feedback stay in this browser on this device. Clearing site data removes them; download packs you want to keep.</p>
         {library.packs.length ? <ul className="space-y-3">{library.packs.map(p => <li key={p.id} className="rounded-xl border-2 border-slate-200 p-3"><h2 className="font-bold">{p.title}</h2><p className="text-sm">{Math.ceil(p.route.total_min)} min estimated · saved {new Date(p.saved_at).toLocaleDateString('en-MY')}</p><button className="tg-btn mt-2" onClick={() => setSelected(p.id)}><Bookmark size={18} aria-hidden />Open saved pack</button></li>)}</ul>
             : <p className="tg-note">No saved walks yet. Choose a route in Plan, then select “Save walk for offline”.</p>}
         <PaceCalibration history={library.history} profile={profile} current={pace} onUse={onUsePace} />

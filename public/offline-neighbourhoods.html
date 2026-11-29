@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f5f2ec"><title>Offline maps · TownshipGo</title><link rel="stylesheet" href="./offline-neighbourhoods.css"></head>
+<body>
+<header class="top"><a class="brand" href="./resident/" aria-label="TownshipGo online map"><span class="mark" aria-hidden="true">TG</span><strong>TownshipGo</strong></a><span class="status" id="connection" role="status">Map downloads</span></header>
+<main>
+<div id="catalogue-view">
+<section class="intro"><p class="eyebrow">Walk without a connection</p><h1>Offline neighbourhoods</h1><p>Download a local walking map before heading out. Find places, see the pedestrian network, and plan new journeys without internet.</p><nav><a href="./offline-walks.html">Saved walks</a><a href="./resident/">Online planner</a></nav></section>
+<p class="notice">Offline maps are dated public source snapshots, not live navigation. Conditions, access, weather and repairs may have changed. Downloads stay on this device.</p>
+<section aria-label="Downloaded maps"><div class="heading"><h2>On this device</h2><button id="refresh" type="button" class="quiet">Refresh list</button></div><p id="storage-info" class="small"></p><div id="saved-list" class="cards"></div></section>
+<section aria-label="Available map downloads"><div class="heading"><h2>Choose an area</h2><label class="compact">Show <select id="area-filter"><option value="all">All areas</option><option value="pasar-seni">Central KL</option><option value="um-campus">UM campus</option><option value="elmina">Elmina</option></select></label></div><div id="available-list" class="cards"></div></section>
+</div>
+<section id="planner-view" hidden aria-label="Offline neighbourhood planner">
+<div class="heading"><button type="button" id="back-to-maps" class="quiet">← My downloads</button><label class="compact">Map style <select id="map-theme"><option value="classic">Classic</option><option value="dark">Dark</option><option value="enhanced">Enhanced</option></select></label></div>
+<div class="area-title"><p class="eyebrow">Downloaded map</p><h1 id="pack-name">Offline map</h1><p class="small" id="pack-date"></p></div>
+<div class="map-shell"><canvas id="map" tabindex="0" aria-label="Downloaded detailed 2D map; drag or use arrow keys to pan, plus and minus to zoom"></canvas><div class="map-tools" aria-label="Map controls"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-map" type="button">Fit area</button></div><div class="scale" id="map-scale"></div><div class="credits">© OpenStreetMap contributors · offline</div></div>
+<div class="map-legend"><span><i></i> Mapped roof cover</span><span><i class="path"></i> Mapped path</span><span><i class="route"></i> Selected route</span></div>
+<p class="notice compact-notice" id="offline-notice">The downloaded area is the planning boundary. Live weather, shared reports and current repairs are not available.</p>
+<form id="trip-form" class="surface stack"><div class="heading"><h2>Plan a walk</h2><span class="pill">On-device</span></div>
+<label>From <select id="start-point" required></select></label>
+<label>Journey <select id="trip-type"><option value="journey">Walk to a place</option><option value="return">Return walk to this start</option></select></label>
+<div id="destination-fields" class="stack"><label>Find a place <input type="search" id="place-search" placeholder="e.g. library, pharmacy, station"></label><label>To <select id="destination" required></select></label><p id="place-count" class="small"></p></div>
+<details class="profile"><summary>Walking preferences & trip time</summary><div id="profile-summary" class="small"></div><label>Departure time (Malaysia)<input id="departure" type="datetime-local" required></label><label>Available time (minutes)<select id="budget"></select></label><p class="small">All required access and rest settings from your saved profile are retained. Change the saved profile in the online planner.</p></details>
+<p id="profile-short" class="small"></p><button class="primary" id="plan" type="submit">Find routes offline</button><p id="plan-status" role="status"></p></form>
+<section id="results" class="surface stack" aria-live="polite" hidden></section><details class="surface" id="source-panel"><summary>Map sources and coverage</summary><div id="source-list"></div></details>
+</section>
+<p id="message" role="status" class="message" hidden></p><noscript><p class="notice">Enable JavaScript to manage downloaded maps. Saved HTML walk packs can still be opened separately.</p></noscript>
+</main>
+<script type="module" src="./offline-planner/offline-neighbourhood-app.js"></script>
+</body></html>

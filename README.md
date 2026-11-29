@@ -12,6 +12,8 @@ The resident map opens in 3D with named streets and landmarks. Choose **2D map**
 
 The shared [pedestrian world model](docs/pedestrian-digital-twin.md) procedurally renders mapped walking infrastructure in both map modes, offers level selection, uses the same source-qualified shapes for shadow estimates, and exports real-world survey gaps. The operator can simulate proposed pedestrian links, roof covers, trees and rest locations. See the source status and optional free Overture/Google/Meta-WRI import commands in that guide. The normal app does not require external GIS downloads at runtime.
 
+Download **Offline neighbourhood maps** from Saved or map Layers to plan new local walks without internet. The [field-verification and expansion roadmap](docs/field-verification-and-expansion.md) documents the downloadable packs, complete real-world survey checklist, visual themes, and a proposed phased rollout to the whole of Kuala Lumpur.
+
 The public GitHub Pages site is an **interactive preview** of the walking planner, built from the included OSM snapshot. Map combines place search, nearby facilities and route planning. Walk appears when you start a route, and Saved holds walk history and offline packs. Reports and shortcut drafts are saved on the device in the preview. The full server version handles shared maintenance reports and shortcut review. [Public preview](https://roshanm75.github.io/Township_Test/) [Everyday walking tools](docs/everyday-walking-tools.md)
 
 To build and test the public version without a database:

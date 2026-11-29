@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { isNeighbourhoodEntry,validateNeighbourhoodPack } from '../lib/neighbourhood-pack.ts';
 import { validatePilotSnapshot } from './pilot-export.mjs';
 import { metres } from '../lib/walking-geometry.ts';
 
@@ -87,4 +89,25 @@ assert.ok(entry.includes('./planning-dispatch.js'),'The planning worker needs br
 await access(new URL('.nojekyll', out));
 await access(new URL('offline-walks.html', out));
 await access(new URL('walk-offline-worker.js', out));
+await access(new URL('offline-neighbourhoods.html',out));
+await access(new URL('offline-neighbourhoods.css',out));
+const catalogue=JSON.parse(await readFile(new URL('offline-data/catalogue.json',out),'utf8'));
+assert.equal(catalogue.version,1);assert.ok(catalogue.entries.every(isNeighbourhoodEntry));
+assert.deepEqual([...new Set(catalogue.entries.map(e=>e.area))].sort(),[...metadata.areas].sort());
+for(const entry of catalogue.entries){
+    const bytes=await readFile(new URL(`offline-data/${entry.file}`,out));
+    assert.equal(bytes.length,entry.bytes);assert.equal(createHash('sha256').update(bytes).digest('hex'),entry.sha256);
+    assert.ok(validateNeighbourhoodPack(JSON.parse(bytes),entry),`Invalid offline pack ${entry.id}`);
+}
+for(const area of metadata.areas){
+    const summary=JSON.parse(await readFile(new URL(`map-area/${area}-field-worklist.json`,out),'utf8'));
+    assert.equal(summary.area,area);assert.equal(summary.source_only,true);assert.ok(summary.target_count>0);
+    await access(new URL(`map-area/${area}-field-worklist.csv`,out));
+}
+const shellText=await readFile(new URL('offline-cache-manifest.js',out),'utf8');
+const shell=JSON.parse(shellText.replace(/^self.TOWNSHIP_OFFLINE_SHELL = /,'').trim().replace(/;$/,''));
+assert.ok(shell.files.includes('offline-planner/planning-entry.js')&&shell.files.includes('offline-neighbourhoods.html'));
+assert.ok(shell.files.every(file=>!file.startsWith('planning-worker/')&&!file.startsWith('api/')&&!file.startsWith('pilot/')));
+for(const file of shell.files)await access(new URL(file,out));
+
 console.log(`Static app checked: HTML, CSS, JavaScript and ${areaCounts.join('; ')} under ${prefix || '/'}.`);

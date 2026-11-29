@@ -1,6 +1,8 @@
 import type { Map as LibreMap } from 'maplibre-gl';
 import { labelColour, mapColors, type MapProperties } from '@/lib/map-detail';
 
+import { mapHalo,contrastLabel,themeColour,type MapTheme } from '@/lib/map-themes';
+
 type Candidate={props:MapProperties;x:number;y:number;angle:number;priority:number;size:number};
 type Box=[number,number,number,number];
 const overlaps=(a:Box,b:Box)=>a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
@@ -8,7 +10,7 @@ const overlaps=(a:Box,b:Box)=>a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
 /** A screen-space label layer for the optional real terrain mesh. This keeps
  * labels readable at large zooms without changing or duplicating map geometry.
  * Native MapLibre labels are used in the normal building/relief view. */
-export function attachTerrainLabels(map:LibreMap,labelScale:number,highContrast?:boolean){
+export function attachTerrainLabels(map:LibreMap,labelScale:number,highContrast?:boolean,theme:MapTheme='classic'){
     const canvas=document.createElement('canvas');canvas.className='tg-terrain-label-canvas';canvas.setAttribute('aria-hidden','true');
     map.getCanvasContainer().append(canvas);
     let frame=0,features:ReturnType<LibreMap['querySourceFeatures']>=[],active=true;
@@ -56,7 +58,7 @@ export function attachTerrainLabels(map:LibreMap,labelScale:number,highContrast?
             const hw=(Math.abs(Math.cos(item.angle))*w+Math.abs(Math.sin(item.angle))*h)/2+5,hh=(Math.abs(Math.sin(item.angle))*w+Math.abs(Math.cos(item.angle))*h)/2+4;
             const box:Box=[item.x-hw,item.y-hh,item.x+hw,item.y+hh];
             if(box[0]<5||box[1]<5||box[2]>width-5||box[3]>height-5||boxes.some(existing=>overlaps(existing,box)))continue;
-            boxes.push(box);named.add(key);ctx.save();ctx.translate(item.x,item.y);ctx.rotate(item.angle);ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=3.2;ctx.strokeStyle='#fffefa';ctx.fillStyle=highContrast?'#171717':item.props.kind==='label'?labelColour(item.props):mapColors.label;
+            boxes.push(box);named.add(key);ctx.save();ctx.translate(item.x,item.y);ctx.rotate(item.angle);ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=3.2;ctx.strokeStyle=mapHalo(theme);ctx.fillStyle=highContrast?contrastLabel(theme):themeColour(item.props.kind==='label'?labelColour(item.props):mapColors.label,theme);
             lines.forEach((l,i)=>{const y=(i-(lines.length-1)/2)*size*1.16;ctx.strokeText(l,0,y);ctx.fillText(l,0,y);});ctx.restore();
         }
         canvas.dataset.labelCount=String(boxes.length);

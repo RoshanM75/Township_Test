@@ -17,6 +17,7 @@ export interface MapProperties {
     level?:string; surface?:string; landcover?:string; sport?:string; railway?:string; waterway?:string; barrier?:string;
     modelKind?:string;modelLabel?:string;levelGroup?:string;dimensionSource?:string;visualOnly?:boolean;width?:number;stepCount?:number;slope?:number;kerbHeight?:number;
     source?:string;sourceDate?:string;sourceRef?:string;
+    landmarkId?:string;landmarkReplacement?:string;landmarkTier?:string;
     labelKind?:string; priority?:number; minZoom?:number; elevation?:number; major?:boolean;
 }
 export type DetailFeature = Feature<Geometry,MapProperties>;
@@ -72,6 +73,7 @@ export function featureDescription(p:MapProperties,language:ResidentLanguage):{t
     const labels:Record<string,Parameters<typeof residentText>[1]>={roof:'Mapped covered walkway',bridge:'Mapped pedestrian bridge',underpass:'Mapped underpass',stairs:'Mapped steps',ramp:'Mapped ramp',tactile:'Mapped tactile paving',kerb:'Mapped kerb',lift:'Mapped lift location',bench:'Mapped bench',signal:'Mapped accessible signal',tree:'Estimated canopy surface',shelter:'Mapped shelter',toilet:'Mapped toilet',water:'Mapped drinking water',entrance:'Mapped entrance'};
     const title=p.name||(p.modelKind?t(labels[p.modelKind]??'Mapped place'):t(p.kind==='building'?(p.use==='canopy'?'Mapped roof or canopy':p.part?'Mapped building section':'Mapped building'):p.kind==='path'?(p.pathType==='steps'?'Mapped steps':p.pathType==='crossing'?'Mapped crossing':p.covered?'Mapped covered path':'Mapped footpath'):p.kind==='street'?'Mapped street':p.kind==='contour'?'Estimated elevation':p.kind==='rail'?'Mapped railway':'Mapped place'));
     const lines:string[]=[];
+    if(p.kind==='landmark-model'){lines.push(t('Simplified orientation model; not a measured shape.'));}
     if(p.kind==='building'){
         if(p.heightSource==='height'||p.heightSource==='survey')lines.push(`${t('Recorded height')} ${p.height} m`);
         else if(p.heightSource==='levels')lines.push(`${t('Estimated height')} ${p.height} m${p.levels?` · ${p.levels} ${t('mapped floors')}`:''}`);

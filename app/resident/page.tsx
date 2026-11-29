@@ -53,6 +53,7 @@ import { createWalkPack, emptyLibrary, readLibrary, writeLibrary, readWalkDraft,
     type WalkLibrary, type WalkPack, type ConditionUpdate, type CompletedWalk, type WalkFeedback, type WalkSession } from '@/lib/walk-library';
 import { emptyTrack } from '@/lib/walk-tracking';
 import { downloadPack, enableOfflineViewer } from '@/lib/offline-walk';
+import { normaliseMapTheme,type MapTheme } from '@/lib/map-themes';
 import ExploreWalks from '@/components/walking/ExploreWalks';
 import ExploreShortcuts, { ReturnWalkCard, type ExploreTask } from '@/components/walking/ExploreShortcuts';
 import SavedWalks from '@/components/walking/SavedWalks';
@@ -141,9 +142,9 @@ function readDeviceHazards(area: PilotId): DeviceHazard[] {
 
 type Step = 'where' | 'route' | 'walking';
 type TextScale = 'normal' | 'large' | 'xlarge';
-type Prefs = { mapMode: MapMode; scale: TextScale; highContrast: boolean; reduceMotion: boolean; vibrate: boolean; speak: boolean; language: ResidentLanguage; showActivity: boolean; showFrequentPlaces: boolean };
+type Prefs = { mapMode: MapMode; mapTheme:MapTheme; showLandmarkModels:boolean; scale: TextScale; highContrast: boolean; reduceMotion: boolean; vibrate: boolean; speak: boolean; language: ResidentLanguage; showActivity: boolean; showFrequentPlaces: boolean };
 
-const DEFAULT_PREFS: Prefs = { mapMode: '3d', scale: 'normal', highContrast: false, reduceMotion: false, vibrate: true, speak: false, language: 'en', showActivity: true, showFrequentPlaces: true };
+const DEFAULT_PREFS: Prefs = { mapMode: '3d',mapTheme:'classic',showLandmarkModels:true, scale: 'normal', highContrast: false, reduceMotion: false, vibrate: true, speak: false, language: 'en', showActivity: true, showFrequentPlaces: true };
 const PREFS_KEY = 'townshipgo:prefs';
 const COMMUNITY_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SCALE_PCT: Record<TextScale, string> = { normal: '100%', large: '112.5%', xlarge: '125%' };
@@ -359,7 +360,7 @@ function ResidentPageContent() {
         } catch { /* ignore inaccessible storage */ }
         const systemReduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
         return { ...DEFAULT_PREFS,
-            mapMode: stored?.mapMode === '2d' ? '2d' : '3d',
+            mapMode: stored?.mapMode === '2d' ? '2d' : '3d',mapTheme:normaliseMapTheme(stored?.mapTheme),showLandmarkModels:stored?.showLandmarkModels!==false,
             scale: stored?.scale === 'large' || stored?.scale === 'xlarge' ? stored.scale : 'normal',
             highContrast: stored?.highContrast === true,
             reduceMotion: typeof stored?.reduceMotion === 'boolean' ? stored.reduceMotion : systemReduce,
@@ -1398,6 +1399,8 @@ function ResidentPageContent() {
                     labelScale={parseFloat(SCALE_PCT[prefs.scale] ?? '100') / 100}
                     mapMode={prefs.mapMode === '2d' ? '2d' : '3d'}
                     onMapModeChange={mode => setPref('mapMode', mode)}
+                    mapTheme={prefs.mapTheme} onMapThemeChange={value=>setPref('mapTheme',value)}
+                    showLandmarkModels={prefs.showLandmarkModels} onLandmarkModelsChange={value=>setPref('showLandmarkModels',value)}
                     routes={mapRoutes}
                     activeRouteId={activeRoute?.mode ?? ''}
                     reports={mapReports}

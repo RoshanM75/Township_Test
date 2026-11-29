@@ -2,6 +2,7 @@ import type { WalkPack } from './walk-library.ts';
 import { routeSketch, walkTimeline } from './walk-timeline.ts';
 import type { VerificationRecord } from './walking.ts';
 import { sitePath } from './site.ts';
+import { enableOfflineShell } from './offline-shell.ts';
 
 const escape = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 export function packHtml(pack: WalkPack) {
@@ -25,17 +26,4 @@ export function downloadPack(pack: WalkPack) {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-export async function enableOfflineViewer() {
-    if (!('serviceWorker' in navigator) || !('caches' in window)) return false;
-    try {
-        const registration = await navigator.serviceWorker.register(sitePath('/walk-offline-worker.js'), { scope: sitePath('/') });
-        const worker = registration.installing || registration.waiting || registration.active;
-        if (!worker) return false;
-        await new Promise<void>((resolve, reject) => {
-            if (worker.state === 'activated') { resolve(); return; }
-            const timer = setTimeout(() => reject(new Error('Offline setup timed out')), 12000);
-            worker.addEventListener('statechange', () => { if (worker.state === 'activated') { clearTimeout(timer); resolve(); } if (worker.state === 'redundant') { clearTimeout(timer); reject(new Error('Offline setup failed')); } });
-        });
-        return !!(await caches.match(sitePath('/offline-walks.html')));
-    } catch { return false; }
-}
+export async function enableOfflineViewer(){return enableOfflineShell(new URL(sitePath('/'),window.location.origin).href);}

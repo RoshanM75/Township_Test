@@ -14,6 +14,7 @@ import VerificationPreview from '@/components/walking/VerificationPreview';
 import { PILOTS,pilotFromParams,type PilotId } from '@/lib/pilots';
 import PilotSelector from '@/components/walking/PilotSelector';
 import PilotSources from '@/components/walking/PilotSources';
+import FieldSurveyWorklist from '@/components/walking/FieldSurveyWorklist';
 import ReviewerAccess, { useReviewerKey } from '@/components/review/ReviewerAccess';
 import CommunityReview from '@/components/review/CommunityReview';
 
@@ -86,7 +87,7 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
                 <nav className="flex gap-4 font-bold underline"><Link href={`/resident?area=${area}`}>Plan a walk</Link><Link href={`/dashboard?area=${area}`}>Maintenance</Link></nav>
             </header>
             <PilotSelector area={area} onChange={next=>router.replace(`?area=${next}`)}/>
-            <PilotSources area={area}/>
+            <PilotSources area={area}/><FieldSurveyWorklist key={area} area={area}/>
             <ReviewerAccess reviewerKey={reviewerKey} onKey={setReviewerKey} />
             <CommunityReview area={area} reviewerKey={reviewerKey} />
             {error && <p role="alert" className="rounded-xl border border-red-400 bg-red-50 p-4 text-red-900">{error}</p>}
