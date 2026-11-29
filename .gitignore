@@ -5,6 +5,9 @@
 /.local/
 /public/pilot/
 /public/planning-worker/
+/public/offline-planner/
+/public/offline-data/
+/public/offline-cache-manifest.js
 /public/map-area/
 /.pnp
 .pnp.*

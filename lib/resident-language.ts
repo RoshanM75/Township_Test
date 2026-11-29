@@ -1,6 +1,9 @@
 export type ResidentLanguage = 'en' | 'ms';
 
 const malay = {
+    'Download field-verification checklist':'Muat turun senarai semakan tapak',
+    'Offline neighbourhood maps': 'Peta kejiranan luar talian', 'Map visual theme':'Tema visual peta','Classic map':'Peta klasik','Dark map':'Peta gelap','Enhanced map':'Peta dipertingkat', 'Simplified landmark models':'Model mercu tanda ringkas', 'Visual theme only; walking conditions are unchanged.':'Tema visual sahaja; keadaan laluan tidak berubah.', 'Simplified orientation model; not a measured shape.':'Model orientasi ringkas; bukan bentuk yang diukur.',
+
     'Mapped shelter': 'Tempat berlindung dipetakan','Mapped toilet': 'Tandas dipetakan','Mapped drinking water': 'Air minuman dipetakan',
     'Require checked continuous tactile guidance': 'Perlukan panduan sentuhan berterusan yang disemak',
     'Step-by-step guidance': 'Panduan langkah demi langkah', 'Review the steps in order. GPS cannot identify floors or tell you when it is safe to cross.': 'Semak langkah mengikut urutan. GPS tidak dapat mengenal pasti tingkat atau waktu selamat untuk melintas.',

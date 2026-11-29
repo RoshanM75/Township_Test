@@ -40,7 +40,8 @@ const infrastructure=all(kind('infrastructure'),['!=',['geometry-type'],'Point']
 const modelColour:ExpressionSpecification=['match',modelKind,...Object.entries(infrastructureColors).flatMap(([k,v])=>[k,v]),'#64748b'] as ExpressionSpecification;
 export const PEDESTRIAN_DETAIL_LAYERS=['pedestrian-deck-footprints','pedestrian-decks','pedestrian-roofs','pedestrian-stairs-ramps','pedestrian-underground','pedestrian-tactile','pedestrian-step-lines','pedestrian-facilities','pedestrian-benches','vegetation-volumes'];
 export const LEVEL_PATH_LAYERS=['reference-paths','restricted-paths','crossings','steps-paths','cover-path-casing','covered-paths','path-labels',...PEDESTRIAN_DETAIL_LAYERS.filter(id=>id!=='vegetation-volumes')];
-export const INSPECT_BASE_LAYERS=[...PEDESTRIAN_DETAIL_LAYERS,'district-labels','place-labels','local-landmark-labels','building-labels','business-labels','path-labels','street-labels','minor-street-labels','contour-labels','building-volumes','canopy-volumes','building-footprints','covered-paths','crossings','steps-paths','reference-paths','restricted-paths','streets','minor-streets','bridges','bridge-service','underground-streets','railways','bridge-railways','underground-railways'];
+export const LANDMARK_LAYERS=['landmark-volumes'] as const;
+export const INSPECT_BASE_LAYERS=[...LANDMARK_LAYERS,...PEDESTRIAN_DETAIL_LAYERS,'district-labels','place-labels','local-landmark-labels','building-labels','business-labels','path-labels','street-labels','minor-street-labels','contour-labels','building-volumes','canopy-volumes','building-footprints','covered-paths','crossings','steps-paths','reference-paths','restricted-paths','streets','minor-streets','bridges','bridge-service','underground-streets','railways','bridge-railways','underground-railways'];
 export const DETAIL_LABEL_LAYERS=['district-labels','place-labels','local-landmark-labels','building-labels','business-labels','path-labels','street-labels','minor-street-labels','contour-labels'] as const;
 export function labelSize(layer:typeof DETAIL_LABEL_LAYERS[number],scale:number):ExpressionSpecification|number{
     if(layer==='district-labels')return 14*scale;
@@ -114,6 +115,9 @@ export function detailBuildingLayers():LayerSpecification[]{
         {id:'pedestrian-tactile',type:'line',source:'area',minzoom:17.2,filter:all(kind('infrastructure'),equals('modelKind','tactile'),['==',['geometry-type'],'LineString']),paint:{'line-color':modelColour,'line-width':2.6,'line-dasharray':[.6,1.3]}},
         {id:'pedestrian-step-lines',type:'line',source:'area',minzoom:17.2,filter:all(kind('infrastructure'),equals('modelKind','stairs'),['==',['geometry-type'],'LineString']),paint:{'line-color':modelColour,'line-width':2.8,'line-dasharray':[1.1,1.1]}},
         {id:'pedestrian-facilities',type:'circle',source:'area',minzoom:17.4,filter:all(kind('infrastructure'),['==',['geometry-type'],'Point']),paint:{'circle-color':modelColour,'circle-radius':4.2,'circle-stroke-color':'#fffefa','circle-stroke-width':1.2}},
+        {id:'landmark-volumes',type:'fill-extrusion',source:'area',minzoom:14.4,filter:kind('landmark-model'),layout:{visibility:'none'},paint:{
+            'fill-extrusion-color':['match',get('landmarkId'),'petronas',['match',get('landmarkTier'),'crown','#d0e0e8','#a7b9c5'],'merdeka-118',['match',get('landmarkTier'),'spire','#e4d1ad','crown','#b8cbd0','#9fb9bf'],'kl-tower',['match',get('landmarkTier'),'crown','#cfb992','spire','#d8deda','#b9c0b7'],'#b7c5bd'],
+            'fill-extrusion-height':get('height'),'fill-extrusion-base':get('base'),'fill-extrusion-opacity':.98,'fill-extrusion-vertical-gradient':true}},
         {id:'mapped-trees' ,type:'circle',source:'area',minzoom:17,filter:kind('tree'),paint:{'circle-radius':3,'circle-color':'#86a982','circle-stroke-color':'#769770','circle-stroke-width':1}},
     ];
 }

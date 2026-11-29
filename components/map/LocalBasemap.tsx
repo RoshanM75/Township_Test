@@ -8,12 +8,13 @@ import { PILOTS, isPilot, type PilotId } from '@/lib/pilots';
 import { residentText, type ResidentLanguage } from '@/lib/resident-language';
 import { sitePath } from '@/lib/site';
 import { mapLevelMatches,type MapLevel } from '@/lib/pedestrian-world';
+import { contrastLabel,mapHalo,themeColour,type MapTheme } from '@/lib/map-themes';
 import type { SolarModel } from '@/lib/solar-shade';
 
 type Point=[number,number];
 type Rect=[number,number,number,number];
 type Prepared={props:MapProperties;paths:Point[][];bounds:Rect;polygon:boolean;point:boolean};
-type Options={appearance:MapAppearance;mapLevel:MapLevel;showPedestrianDetails:boolean;showTerrain:boolean;terrain:TerrainDetail|null;labelScale:number;language:ResidentLanguage;highContrast:boolean;inspect:boolean;solar?:SolarModel;shadeAt?:string};
+type Options={appearance:MapAppearance;theme:MapTheme;mapLevel:MapLevel;showPedestrianDetails:boolean;showTerrain:boolean;terrain:TerrainDetail|null;labelScale:number;language:ResidentLanguage;highContrast:boolean;inspect:boolean;solar?:SolarModel;shadeAt?:string};
 const order=['landuse','green','pitch','water','plaza','parking','deck','contour','watercourse','street','rail','path','boundary','building','vegetation','infrastructure','tree','label'];
 const areaKinds=new Set(['landuse','green','pitch','water','plaza','parking','deck']);
 const pointWorld=([lng,lat]:number[]):Point=>[(lng+180)/360*256,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*128];
@@ -105,15 +106,15 @@ class DetailCanvas extends L.Layer {
             const [s,w,n,e]=PILOTS[this.area].bounds;const a=screen(pointWorld([w,n])),b=screen(pointWorld([e,s]));
             ctx.beginPath();ctx.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.clip();
         }
-        const high=this.detailOptions.highContrast;
-        ctx.fillStyle=high?'#f9f8f3':C.ground;ctx.fillRect(0,0,size.x,size.y);
+        const high=this.detailOptions.highContrast,theme=options.theme;const colour=(value:string)=>themeColour(value,theme);
+        ctx.fillStyle=colour(high?'#f9f8f3':C.ground);ctx.fillRect(0,0,size.x,size.y);
         const trace=(f:Prepared)=>{
             ctx.beginPath();for(const path of f.paths){for(const [i,p] of path.entries()){const [x,y]=screen(p);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}if(f.polygon)ctx.closePath();}
         };
         const stroke=(f:Prepared,colour:string,width:number,dash:number[]=[],opacity=1)=>{
-            trace(f);ctx.strokeStyle=colour;ctx.lineWidth=width;ctx.lineCap='round';ctx.lineJoin='round';ctx.setLineDash(dash);ctx.globalAlpha=opacity;ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([]);
+            trace(f);ctx.strokeStyle=themeColour(colour,theme);ctx.lineWidth=width;ctx.lineCap='round';ctx.lineJoin='round';ctx.setLineDash(dash);ctx.globalAlpha=opacity;ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([]);
         };
-        const fill=(f:Prepared)=>{trace(f);ctx.fillStyle=polygonColour(f.props);ctx.fill('evenodd');};
+        const fill=(f:Prepared)=>{trace(f);ctx.fillStyle=colour(polygonColour(f.props));ctx.fill('evenodd');};
         // Draw the large land-use fills first, then smaller green spaces and
         // water, so broad district polygons cannot cover a garden or lake.
         const base=this.visible.filter(f=>f.polygon&&areaKinds.has(f.props.kind));
@@ -121,7 +122,7 @@ class DetailCanvas extends L.Layer {
         const terrain=this.detailOptions.terrain;
         if(this.detailOptions.showTerrain&&terrain&&this.image&&zoom>=12){
             const [w,s,e,n]=terrain.bounds,a=screen(pointWorld([w,n])),b=screen(pointWorld([e,s]));
-            ctx.globalAlpha=.95;ctx.drawImage(this.image,a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.globalAlpha=1;
+            ctx.globalAlpha=theme==='dark'?.32:.95;ctx.drawImage(this.image,a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.globalAlpha=1;
         }
         const lineFeatures=this.visible.filter(f=>!f.polygon&&!f.point);
         if(this.detailOptions.showTerrain&&zoom>=13.5)for(const f of lineFeatures.filter(f=>f.props.kind==='contour'))stroke(f,C.contour,f.props.major?.85:.6,[],high?.6:.42);
@@ -154,7 +155,7 @@ class DetailCanvas extends L.Layer {
         if(solar&&shadeAt&&zoom>=15.5){
             const bounds=map.getBounds();
             const rings=solar.shadowRings(Date.parse(shadeAt),[bounds.getWest(),bounds.getSouth(),bounds.getEast(),bounds.getNorth()]);
-            ctx.save();ctx.fillStyle='#3f4a64';ctx.globalAlpha=.22;ctx.beginPath();
+            ctx.save();ctx.fillStyle=colour('#3f4a64');ctx.globalAlpha=.22;ctx.beginPath();
             for(const ring of rings){for(const [i,p] of ring.entries()){const [x,y]=screen(pointWorld(p));if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.closePath();}
             ctx.fill();ctx.restore();
         }
@@ -169,8 +170,8 @@ class DetailCanvas extends L.Layer {
             }
             for(const f of buildings){
                 ctx.globalAlpha=this.detailOptions.mapLevel==='below'||this.detailOptions.mapLevel.startsWith('floor:-')?.27:1;
-                trace(f);ctx.fillStyle=polygonColour(f.props);ctx.fill('evenodd');
-                if(zoom>=16){ctx.strokeStyle=f.props.use==='canopy'?'#819f93':C.buildingOutline;ctx.lineWidth=f.props.part?.65:.9;ctx.stroke();}
+                trace(f);ctx.fillStyle=colour(polygonColour(f.props));ctx.fill('evenodd');
+                if(zoom>=16){ctx.strokeStyle=colour(f.props.use==='canopy'?'#819f93':C.buildingOutline);ctx.lineWidth=f.props.part?.65:.9;ctx.stroke();}
             }
             ctx.globalAlpha=1;
         }
@@ -180,12 +181,12 @@ class DetailCanvas extends L.Layer {
             stroke(f,'#fffefa',3.35,[],.75);stroke(f,pathColour(f.props),1.6,f.props.restricted?[2,3]:[5,2],.9);
         }
         for(const f of this.visible.filter(f=>(f.props.kind==='infrastructure'||f.props.kind==='vegetation')&&zoom>=(['bridge','roof','underpass','tree'].includes(f.props.modelKind??'')?15.7:f.props.modelKind==='bench'?17.9:17.1))){
-            const colour=infrastructureColour(f.props);
-            if(f.polygon){ctx.globalAlpha=f.props.modelKind==='roof'?.62:f.props.kind==='vegetation'?.75:.88;fill(f);ctx.globalAlpha=1;if(zoom>=17)stroke(f,colour,.75);}
-            else if(f.point){const [x,y]=screen(f.paths[0][0]);ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fillStyle=colour;ctx.fill();ctx.strokeStyle='#fffefa';ctx.lineWidth=1.25;ctx.stroke();}
-            else stroke(f,colour,zoom>=18?2.8:1.8,f.props.modelKind==='tactile'?[1,2.5]:[4,2],.9);
+            const detailColour=infrastructureColour(f.props);
+            if(f.polygon){ctx.globalAlpha=f.props.modelKind==='roof'?.62:f.props.kind==='vegetation'?.75:.88;fill(f);ctx.globalAlpha=1;if(zoom>=17)stroke(f,detailColour,.75);}
+            else if(f.point){const [x,y]=screen(f.paths[0][0]);ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fillStyle=colour(detailColour);ctx.fill();ctx.strokeStyle=mapHalo(theme);ctx.lineWidth=1.25;ctx.stroke();}
+            else stroke(f,detailColour,zoom>=18?2.8:1.8,f.props.modelKind==='tactile'?[1,2.5]:[4,2],.9);
         }
-        if(zoom>=17)for(const f of this.visible.filter(f=>f.props.kind==='tree')){const [x,y]=screen(f.paths[0][0]);ctx.beginPath();ctx.arc(x,y,3,0,2*Math.PI);ctx.fillStyle='#86a982';ctx.fill();}
+        if(zoom>=17)for(const f of this.visible.filter(f=>f.props.kind==='tree')){const [x,y]=screen(f.paths[0][0]);ctx.beginPath();ctx.arc(x,y,3,0,2*Math.PI);ctx.fillStyle=colour('#86a982');ctx.fill();}
 
         const labelScale=Math.min(1.75,this.detailOptions.labelScale);
         const collisions:Rect[]=[];
@@ -205,7 +206,7 @@ class DetailCanvas extends L.Layer {
             const hw=(Math.abs(Math.cos(angle))*width+Math.abs(Math.sin(angle))*height)/2+5+(dot?5:0);
             const hh=(Math.abs(Math.sin(angle))*width+Math.abs(Math.cos(angle))*height)/2+4;
             const bounds:Rect=[x-hw,y-hh,x+hw,y+hh];if(!reserve(bounds))return;
-            ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle='#fffefa';ctx.lineJoin='round';ctx.lineWidth=3.1;ctx.fillStyle=high?'#232222':colour;
+            ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle=mapHalo(theme);ctx.lineJoin='round';ctx.lineWidth=3.1;ctx.fillStyle=high?contrastLabel(theme):themeColour(colour,theme);
             if(dot){ctx.beginPath();ctx.arc(-width/2-5,0,2.4,0,Math.PI*2);ctx.stroke();ctx.fill();}
             for(const [i,l] of lines.entries()){const dy=(i-(lines.length-1)/2)*fontSize*1.18;ctx.strokeText(l,0,dy);ctx.fillText(l,0,dy);}
             ctx.restore();this.labels.push({bounds,props:p});
@@ -259,10 +260,10 @@ class DetailCanvas extends L.Layer {
 }
 
 const mapCache=new Map<string,DetailFeature[]>();
-export default function LocalBasemap({url,appearance,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt}:Options&{url:string}){
+export default function LocalBasemap({url,appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt}:Options&{url:string}){
     const map=useMap();
     const [source,setSource]=useState<{url:string;features:DetailFeature[];failed:boolean}|null>(null);
-    const options=useMemo(()=>({appearance,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt}),[appearance,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt]);
+    const options=useMemo(()=>({appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt}),[appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt]);
     const area=useMemo(()=>{const id=url.match(/\/map-area\/([^/]+)\.geojson$/)?.[1];return isPilot(id)?id:undefined;},[url]);
     useEffect(()=>{
         if(mapCache.has(url))return;

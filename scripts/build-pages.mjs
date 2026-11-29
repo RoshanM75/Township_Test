@@ -29,8 +29,8 @@ await writePublicSnapshot(publicData,snapshot); // Legacy bridge links and old p
 await writePublicSnapshot(resolve(publicData,'elmina'),snapshot);
 if(pilot)await writePublicPilot(resolve(publicData,'pasar-seni'),pilot);
 if(um)await writePublicPilot(resolve(publicData,'um-campus'),um);
-for (const script of ['build-planning-worker', 'build-map-area']) {
-    execFileSync(process.execPath, [`scripts/${script}.mjs`], { cwd: root, stdio: 'inherit' });
+for (const script of ['build-planning-worker', 'build-map-area','build-offline-neighbourhoods']) {
+    execFileSync(process.execPath, [`scripts/${script}.mjs`,...(exampleOnly&&script==='build-offline-neighbourhoods'?['--example-only']:[])], { cwd: root, stdio: 'inherit' });
 }
 execFileSync(process.execPath, ['node_modules/next/dist/bin/next', 'build'], { cwd: root, env, stdio: 'inherit' });
 await writeFile(resolve(root, 'out/.nojekyll'), '');

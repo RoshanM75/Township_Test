@@ -2,6 +2,8 @@
 
 The model is about the walking world, not photorealistic landmark replicas. Both renderers, route planning, field inspection and the operator's infrastructure comparison use source-addressable pedestrian features. The existing TownshipGo weighted walking graph, route IDs, entrance anchors, profile preferences, rest requirements and report workflow are retained.
 
+Follow the [field-verification and expansion roadmap](field-verification-and-expansion.md) for the complete consolidated checklist, offline neighbourhood packs and proposed whole-KL rollout.
+
 ## Using the new features
 
 - In Resident, open **Layers → Walking layer**. See all levels, surface paths, elevated links, underground links, unspecified indoor levels or a specifically mapped floor. This changes the view, not your saved or active route. A bridge layer is relative ordering; a building floor or layer number is not a measured elevation.

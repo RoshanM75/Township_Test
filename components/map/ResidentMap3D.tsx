@@ -15,7 +15,8 @@ import { DEFAULT_ORIGIN } from '@/lib/precinct';
 import { residentText } from '@/lib/resident-language';
 import { shadeLabel } from '@/lib/shade-display';
 import type { InteractiveMapProps } from './InteractiveMap';
-import { detailBaseLayers, detailBuildingLayers, detailLabelLayers, DETAIL_LABEL_LAYERS, INSPECT_BASE_LAYERS, LEVEL_PATH_LAYERS, PEDESTRIAN_DETAIL_LAYERS, labelSize } from './detailed-map-style';
+import { detailBaseLayers, detailBuildingLayers, detailLabelLayers, DETAIL_LABEL_LAYERS, INSPECT_BASE_LAYERS, LEVEL_PATH_LAYERS, PEDESTRIAN_DETAIL_LAYERS, LANDMARK_LAYERS, labelSize } from './detailed-map-style';
+import { themeLight,themeColour,themePaintValue,mapHalo,contrastLabel } from '@/lib/map-themes';
 import { featureDescription, type MapProperties } from '@/lib/map-detail';
 import { attachTerrainLabels } from './terrain-labels';
 import { MAP_CAUTION, ROOF_COVER, ROUTE_ALTERNATIVE, ROUTE_OUTLINE, WALK_ROUTE, WALK_ROUTE_HC, mapFacilitySymbol } from './walking-map-theme';
@@ -108,7 +109,7 @@ export default function ResidentMap3D({
     area, segments, onUnavailable, startCoords = DEFAULT_ORIGIN, endCoords, endDetail, startLabel = 'Start', routes, fitLabel,
     activeRouteId, reports, assets, liveLocation, focusLocation, reduceMotion, highContrast,
     selectedLocation, onLocationSelect, informationLayer, routeRoof = noRoof, labelScale = 1, language = 'en',
-    solar, shadeAt, routeShade, describeAsset, onShadeReport, terrainDetail, showTerrain = true, showTerrainMesh = false,mapLevel='all',showPedestrianDetails=true,
+    solar, shadeAt, routeShade, describeAsset, onShadeReport, terrainDetail, showTerrain = true, showTerrainMesh = false,mapLevel='all',showPedestrianDetails=true,mapTheme='classic',showLandmarkModels=true,
 }: Props) {
     const container = useRef<HTMLDivElement>(null);
     const mapRef = useRef<LibreMap | null>(null);
@@ -170,13 +171,25 @@ export default function ResidentMap3D({
         const map = mapRef.current;
         if (!loaded || !map) return;
         for(const id of DETAIL_LABEL_LAYERS)map.setLayoutProperty(id,'text-size',labelSize(id,labelScale));
-        for(const layer of detailLabelLayers())if(layer.type==='symbol')map.setPaintProperty(layer.id,'text-color',highContrast?'#232222':layer.paint?.['text-color']);
+        for(const layer of detailLabelLayers())if(layer.type==='symbol'){map.setPaintProperty(layer.id,'text-color',highContrast?contrastLabel(mapTheme):themePaintValue(layer.paint?.['text-color'],mapTheme));map.setPaintProperty(layer.id,'text-halo-color',mapHalo(mapTheme));}
         for (const [selector, label] of [['zoom-in', 'Zoom in'], ['zoom-out', 'Zoom out']] as const) {
             const button = container.current?.querySelector(`.maplibregl-ctrl-${selector}`);
             button?.setAttribute('aria-label', residentText(language, label));
             button?.setAttribute('title', residentText(language, label));
         }
-    }, [loaded, labelScale, language,highContrast]);
+    }, [loaded, labelScale, language,highContrast,mapTheme]);
+
+    useEffect(()=>{
+        const map=mapRef.current;if(!loaded||!map)return;
+        map.setLight(themeLight(mapTheme));
+        for(const layer of [...detailBaseLayers(),...detailBuildingLayers()]){
+            if(!('paint' in layer)||!layer.paint)continue;
+            for(const [key,value] of Object.entries(layer.paint))if(key.endsWith('color'))map.setPaintProperty(layer.id,key,themePaintValue(value,mapTheme));
+        }
+        map.setPaintProperty('ground-shadows','fill-color',themeColour('#3f4a64',mapTheme));
+        // Route overlays keep their independent high-contrast outline; the
+        // decorative theme changes no route costs or verification colours.
+    },[loaded,mapTheme]);
 
     useEffect(()=>{
         const map=mapRef.current;if(!loaded||!map)return;
@@ -191,9 +204,14 @@ export default function ResidentMap3D({
         for(const id of PEDESTRIAN_DETAIL_LAYERS)map.setLayoutProperty(id,'visibility',showPedestrianDetails?'visible':'none');
         // Keep an underground alignment visible rather than burying it under
         // the decorative building volumes. Route overlays are never filtered.
-        for(const id of ['building-volumes','canopy-volumes'])map.setLayoutProperty(id,'visibility',mapLevel==='below'||mapLevel.startsWith('floor:-')?'none':'visible');
+        const underground=mapLevel==='below'||mapLevel.startsWith('floor:-');
+        for(const id of ['building-volumes','canopy-volumes']){
+            map.setLayoutProperty(id,'visibility',underground?'none':'visible');
+            const filter=filters.get(id);map.setFilter(id,(showLandmarkModels?['all',filter,['!',['has','landmarkReplacement']]]:filter) as FilterSpecification);
+        }
+        for(const id of LANDMARK_LAYERS)map.setLayoutProperty(id,'visibility',showLandmarkModels&&!underground?'visible':'none');
         map.setPaintProperty('building-footprints','fill-opacity',mapLevel==='below'||mapLevel.startsWith('floor:-')?.28:1);
-    },[loaded,mapLevel,showPedestrianDetails]);
+    },[loaded,mapLevel,showPedestrianDetails,showLandmarkModels]);
 
     useEffect(()=>{
         const map=mapRef.current;if(!loaded||!map)return;
@@ -205,10 +223,11 @@ export default function ResidentMap3D({
             map.addLayer({id:'ground-relief',type:'hillshade',source:'terrain-grid',paint:{'hillshade-exaggeration':.24,
                 'hillshade-shadow-color':'#8c8073','hillshade-highlight-color':'#fff9e9','hillshade-accent-color':'#998b77'}},'terrain-contours');
         }
+        if(map.getLayer('ground-relief'))for(const [key,value] of Object.entries({'hillshade-shadow-color':'#8c8073','hillshade-highlight-color':'#fff9e9','hillshade-accent-color':'#998b77'}))map.setPaintProperty('ground-relief',key,themeColour(value,mapTheme));
         if(activeTerrain&&showTerrainMesh){if(!map.getTerrain())map.setTerrain({source:'terrain-grid',exaggeration:1});}
         else if(map.getTerrain())map.setTerrain(null);
         for(const id of ['terrain-contours','contour-labels','ground-relief'])if(map.getLayer(id))map.setLayoutProperty(id,'visibility',activeTerrain?'visible':'none');
-    },[loaded,area,terrainDetail,showTerrain,showTerrainMesh]);
+    },[loaded,area,terrainDetail,showTerrain,showTerrainMesh,mapTheme]);
 
     useEffect(()=>{
         const map=mapRef.current;if(!loaded||!map)return;
@@ -216,8 +235,8 @@ export default function ResidentMap3D({
         // ground labels. Project a collision-filtered label overlay instead.
         const mesh=showTerrain&&showTerrainMesh&&Boolean(terrainDetail);
         for(const id of DETAIL_LABEL_LAYERS)map.setLayoutProperty(id,'visibility',mesh||id==='contour-labels'&&!showTerrain?'none':'visible');
-        if(mesh)return attachTerrainLabels(map,labelScale,highContrast);
-    },[loaded,showTerrain,showTerrainMesh,terrainDetail,labelScale,highContrast]);
+        if(mesh)return attachTerrainLabels(map,labelScale,highContrast,mapTheme);
+    },[loaded,showTerrain,showTerrainMesh,terrainDetail,labelScale,highContrast,mapTheme]);
 
     useEffect(() => {
         const map = mapRef.current;

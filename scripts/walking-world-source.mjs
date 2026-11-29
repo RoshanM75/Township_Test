@@ -7,6 +7,7 @@ import { buildCartography } from './map-cartography.mjs';
 import { solarModel } from '../lib/solar-shade.ts';
 import { pointAt } from '../lib/walking-geometry.ts';
 import { applySurvey } from './pedestrian-external.mjs';
+import { buildLandmarkModels } from './landmark-models.mjs';
 
 export const extracts = {
     'pasar-seni': ['data/pasar-seni/source/pasar-seni-osm.json.gz', 'data/pasar-seni/source/map-context.json.gz'],
@@ -71,6 +72,8 @@ export async function loadWalkingWorld(area, suppliedSurvey = undefined) {
     if(survey)imported.push(applySurvey(features,area,survey));
     const world = buildPedestrianModel([...elements.values()], features, area);
     features.push(...world.features);
+    const models=buildLandmarkModels(area,[...elements.values()],features);
+    features.push(...models);
     const [lat,lng]=PILOTS[area].centre;
     return {elements,features,world,imported,dataDate,solar:sharedShadeDataset(features,[lng,lat],world.ways)};
 }

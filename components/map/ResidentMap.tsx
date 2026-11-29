@@ -7,6 +7,7 @@ import { sitePath } from '@/lib/site';
 import { loadPedestrianWorld } from '@/lib/api';
 import { worldLevels, type MapLevel, type PedestrianWorld } from '@/lib/pedestrian-world';
 import type { PilotId, PilotNeighbourhood } from '@/lib/pilots';
+import { type MapTheme } from '@/lib/map-themes';
 import type { MapAppearance } from '@/lib/map-detail';
 import { useMapTerrain } from './useMapTerrain';
 import { environmentCoverage, environmentSegments, type EnvironmentLayer } from '@/lib/environment';
@@ -20,15 +21,17 @@ const Map3D = dynamic(() => import('./ResidentMap3D'), { ssr: false });
 export type MapMode = '2d' | '3d';
 
 export default function ResidentMap({
-    area, mapMode, onMapModeChange, informationLayer = 'routes', onInformationLayerChange,
+    area, mapMode, onMapModeChange, mapTheme:preferredTheme,onMapThemeChange,showLandmarkModels:preferredLandmarks,onLandmarkModelsChange, informationLayer = 'routes', onInformationLayerChange,
     neighbourhoods, onNeighbourhoodChange, onNearby, language = 'en', ...mapProps
-}: InteractiveMapProps & { area: PilotId; mapMode?: MapMode; onMapModeChange?: (mode: MapMode) => void;
+}: InteractiveMapProps & { area: PilotId; mapMode?: MapMode; onMapModeChange?: (mode: MapMode) => void; onMapThemeChange?: (theme:MapTheme)=>void; onLandmarkModelsChange?:(show:boolean)=>void;
     neighbourhoods?: PilotNeighbourhood[]; onNeighbourhoodChange?: (point?: [number, number]) => void; onNearby?: () => void }) {
     const t = (label: ResidentLabel) => residentText(language, label);
     const menu = useRef<HTMLDetailsElement>(null);
     const [localMode, setLocalMode] = useState<MapMode>('3d');
     const [failed, setFailed] = useState(false);
     const [appearance,setAppearance]=useState<MapAppearance>('detailed');
+    const [localTheme,setLocalTheme]=useState<MapTheme>('classic'),[localLandmarks,setLocalLandmarks]=useState(true);
+    const theme=preferredTheme??localTheme,landmarks=preferredLandmarks??localLandmarks;
     const [showTerrain,setShowTerrain]=useState(true);
     const [levelChoice,setLevelChoice]=useState<{area:PilotId;level:MapLevel}>({area,level:'all'});
     const [showPedestrianDetails,setShowPedestrianDetails]=useState(true);
@@ -62,24 +65,32 @@ export default function ResidentMap({
     }
 
     return (
-        <div data-map-mode={mode} className="resident-map absolute inset-0" aria-label={t('Walking map')}>
+        <div data-map-mode={mode} data-map-theme={mode==='2d'&&appearance==='street'?'classic':theme} className="resident-map absolute inset-0" aria-label={t('Walking map')}>
             {mode === '2d'
                 ? <Map2D key={area} {...mapProps} language={language} informationLayer={informationLayer} showLayerControls={false} conditionSegments={segments}
-                    localBasemap={sitePath(`/map-area/${area}.geojson`)} mapAppearance={appearance} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} showTerrain={terrainVisible&&appearance==='detailed'} terrainDetail={terrain} />
-                : <Map3D key={area} {...mapProps} language={language} area={area} segments={segments} informationLayer={informationLayer} onUnavailable={fallback} terrainDetail={terrain} showTerrain={terrainVisible} showTerrainMesh={showTerrainMesh} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} />}
+                    localBasemap={sitePath(`/map-area/${area}.geojson`)} mapAppearance={appearance} mapTheme={theme} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} showTerrain={terrainVisible&&appearance==='detailed'} terrainDetail={terrain} />
+                : <Map3D key={area} {...mapProps} language={language} area={area} segments={segments} informationLayer={informationLayer} onUnavailable={fallback} terrainDetail={terrain} showTerrain={terrainVisible} showTerrainMesh={showTerrainMesh} mapTheme={theme} showLandmarkModels={landmarks} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} />}
             <div className="tg-map-controls">
                 <div className="tg-map-mode-switch" role="group" aria-label={t('Map view')}>
                     <button type="button" aria-pressed={mode==='2d'} onClick={()=>changeMode('2d')} title={t('2D map')}><MapIcon size={16} aria-hidden/>2D</button>
                     <button type="button" aria-pressed={mode==='3d'} onClick={()=>changeMode('3d')} title={t('3D map')}><Box size={16} aria-hidden/>3D</button>
                 </div>
                 <details className="tg-map-settings" ref={menu}>
-                    <summary className="tg-map-choice" aria-label={t('Map options')} data-active={informationLayer!=='routes'||mapLevel!=='all'||(mode==='2d'&&appearance==='street')}><Layers size={18} aria-hidden /><span>{t('Layers')}</span></summary>
+                    <summary className="tg-map-choice" aria-label={t('Map options')} data-active={informationLayer!=='routes'||mapLevel!=='all'||theme!=='classic'||(mode==='2d'&&appearance==='street')}><Layers size={18} aria-hidden /><span>{t('Layers')}</span></summary>
                     <div className="tg-map-settings-panel">
                         {mode==='2d'&&<label>{t('Map appearance')}
                             <select value={appearance} onChange={event=>{setAppearance(event.target.value as MapAppearance);if(menu.current)menu.current.open=false;}}>
                                 <option value="detailed">{t('Detailed streets')}</option><option value="street">{t('Original street map')}</option>
                             </select>
                         </label>}
+                        {(mode==='3d'||appearance==='detailed')&&<div className="tg-map-terrain-setting tg-pedestrian-settings">
+                            <label htmlFor="tg-map-theme" className="tg-map-level-label">{t('Map visual theme')}</label>
+                            <select id="tg-map-theme" aria-label={t('Map visual theme')} value={theme} onChange={event=>{const value=event.target.value as MapTheme;setLocalTheme(value);onMapThemeChange?.(value);}}>
+                                <option value="classic">{t('Classic map')}</option><option value="dark">{t('Dark map')}</option><option value="enhanced">{t('Enhanced map')}</option>
+                            </select>
+                            {mode==='3d'&&area!=='elmina'&&<label><input type="checkbox" checked={landmarks} onChange={event=>{setLocalLandmarks(event.target.checked);onLandmarkModelsChange?.(event.target.checked);}}/><span>{t('Simplified landmark models')}</span></label>}
+                            {theme!=='classic'&&<p>{t('Visual theme only; walking conditions are unchanged.')}</p>}
+                        </div>}
                         {(mode==='3d'||appearance==='detailed')&&<div className="tg-map-terrain-setting tg-pedestrian-settings">
                             <label htmlFor="tg-map-level" className="tg-map-level-label">{t('Walking layer')}</label>
                             <select id="tg-map-level" aria-label={t('Walking layer')} value={mapLevel} onChange={event=>{setLevelChoice({area,level:event.target.value as MapLevel});if(menu.current)menu.current.open=false;}}>
@@ -127,6 +138,7 @@ export default function ResidentMap({
                             <p><i data-kind="unknown" aria-hidden/>{t('Height unknown; simplified 3D shape.')}</p>
                             {terrainVisible&&<p>{t('Approximate terrain, not a footpath slope measurement.')}</p>}
                         </details>}
+                        <a className="tg-map-data-source tg-map-download-link" href={sitePath(`/offline-neighbourhoods.html?area=${area}`)}>{t('Offline neighbourhood maps')}</a>
                         <details className="tg-map-detail-key tg-map-world-data">
                             <summary>{t('Data sources and survey gaps')}</summary>
                             {world?<>
@@ -136,6 +148,7 @@ export default function ResidentMap({
                                 <p>{Object.values(world.gaps).reduce((n,v)=>n+v,0).toLocaleString()} {t('mapped features to check')}</p>
                                 {world.sources.map(source=><a key={source.id} className="tg-map-data-source" href={source.url} target="_blank" rel="noreferrer">{source.name} · {source.license}{source.data_at?` · ${source.data_at}`:''}{source.attribution?` · ${source.attribution}`:''}</a>)}
                                 <a className="tg-map-data-source tg-map-download" href={sitePath(`/map-area/${area}-survey-gaps.csv`)} download>{t('Download survey list (CSV)')}</a>
+                                <a className="tg-map-data-source tg-map-download" href={sitePath(`/map-area/${area}-field-worklist.csv`)} download>{t('Download field-verification checklist')}</a>
                                 <a className="tg-map-data-source tg-map-download" href={sitePath(`/map-area/${area}-survey-gaps.geojson`)} download>{t('Download survey map (GeoJSON)')}</a>
                             </>:<p>{t(world===undefined?'Loading detailed map…':'Model unavailable; standard maps remain available.')}</p>}
                         </details>
