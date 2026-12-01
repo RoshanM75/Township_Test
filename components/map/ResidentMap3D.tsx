@@ -9,6 +9,7 @@ import {
 import type { Feature, FeatureCollection, LineString, Polygon } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { PILOTS, type PilotId } from '@/lib/pilots';
+import { cityTileBase,loadCityMapView,cityViewportStatus,type CityMapView } from '@/lib/city-map';
 import { sitePath } from '@/lib/site';
 import type { EnvironmentSegment } from '@/lib/environment';
 import { DEFAULT_ORIGIN } from '@/lib/precinct';
@@ -32,7 +33,7 @@ function mapStyle(area: PilotId): StyleSpecification {
         glyphs: sitePath('/map-fonts/{fontstack}/{range}.pbf'),
         light: { anchor: 'map', color: '#fffaf3', intensity: .47, position: [1.4, 220, 50] },
         sources: {
-            area: { type: 'geojson', data: sitePath(`/map-area/${area}.geojson`),
+            area: { type: 'geojson', data: area==='kuala-lumpur'?empty:sitePath(`/map-area/${area}.geojson`),
                 attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' },
             conditions: { type: 'geojson', data: empty },
             routes: { type: 'geojson', data: empty },
@@ -41,7 +42,7 @@ function mapStyle(area: PilotId): StyleSpecification {
             'route-shade': { type: 'geojson', data: empty },
         },
         layers: [
-            ...detailBaseLayers().map(layer=>layer.minzoom===undefined?layer:{...layer,minzoom:Math.max(0,layer.minzoom-1)}),
+            ...detailBaseLayers(area==='kuala-lumpur').map(layer=>layer.minzoom===undefined?layer:{...layer,minzoom:Math.max(0,layer.minzoom-1)}),
             { id: 'ground-shadows', type: 'fill', source: 'cast-shadows', minzoom: 15.5,
                 paint: { 'fill-color': '#3f4a64', 'fill-opacity': .25, 'fill-antialias': false } },
             ...detailBuildingLayers().map(layer=>({...layer,minzoom:(layer.minzoom??1)-1})),
@@ -67,7 +68,7 @@ function mapStyle(area: PilotId): StyleSpecification {
                 layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': 5 } },
             { id: 'route-shade-unknown', type: 'line', source: 'route-shade', filter: ['==', ['get', 'condition'], 'unknown'],
                 paint: { 'line-color': '#64748b', 'line-width': 5, 'line-dasharray': [1, 1.5] } },
-            ...detailLabelLayers().map(layer=>({...layer,minzoom:(layer.minzoom??1)-1})),
+            ...detailLabelLayers(area==='kuala-lumpur').map(layer=>({...layer,minzoom:(layer.minzoom??1)-1})),
         ],
     };
 }
@@ -106,7 +107,7 @@ function pin(map: LibreMap, position: [number, number], kind: string, symbol: st
 type Props = InteractiveMapProps & { area: PilotId; segments: EnvironmentSegment[]; onUnavailable: () => void };
 
 export default function ResidentMap3D({
-    area, segments, onUnavailable, startCoords = DEFAULT_ORIGIN, endCoords, endDetail, startLabel = 'Start', routes, fitLabel,
+    area, segments, onUnavailable,onCityViewport,onCityMapStatus,cityOverviewRequest, startCoords = DEFAULT_ORIGIN, endCoords, endDetail, startLabel = 'Start', routes, fitLabel,
     activeRouteId, reports, assets, liveLocation, focusLocation, reduceMotion, highContrast,
     selectedLocation, onLocationSelect, informationLayer, routeRoof = noRoof, labelScale = 1, language = 'en',
     solar, shadeAt, routeShade, describeAsset, onShadeReport, terrainDetail, showTerrain = true, showTerrainMesh = false,mapLevel='all',showPedestrianDetails=true,mapTheme='classic',showLandmarkModels=true,
@@ -114,8 +115,12 @@ export default function ResidentMap3D({
     const container = useRef<HTMLDivElement>(null);
     const mapRef = useRef<LibreMap | null>(null);
     const deferredCamera = useRef<(() => void) | null>(null);
+    const overviewPitch=useRef<number|null>(null);
+    const recentRouteFit=useRef<{until:number;apply:()=>void}|null>(null);
     const [loaded, setLoaded] = useState(false);
     const [mapReady,setMapReady]=useState(false);
+    const [cityView,setCityView]=useState<CityMapView>();
+    const [cityFailed,setCityFailed]=useState(false);
 
     useEffect(() => {
         if (!container.current) return;
@@ -137,22 +142,54 @@ export default function ResidentMap3D({
         map.once('style.load', () => setLoaded(true));
         // A style can load before the large local GeoJSON is tiled. Do not
         // leave users looking at a blank base without an explanation.
-        map.once('idle',()=>{if(mapRef.current===map)setMapReady(true);});
+        if(area!=='kuala-lumpur')map.once('idle',()=>{if(mapRef.current===map)setMapReady(true);});
         map.once('webglcontextlost', onUnavailable);
         const el = container.current;
+        let refitTimer:ReturnType<typeof setTimeout>|undefined;
+        const cancelRefit=()=>{recentRouteFit.current=null;};
+        el.addEventListener('pointerdown',cancelRefit);
+        el.addEventListener('wheel',cancelRefit,{passive:true});
         const observer = new ResizeObserver(() => {
             if (mapRef.current === map && el.isConnected && el.clientWidth && el.clientHeight) {
                 map.resize();
                 deferredCamera.current?.();
+                // A long route can be calculated while its result sheet is
+                // still opening. Fit it once more after the animated resize.
+                const pending=recentRouteFit.current;
+                if(pending&&performance.now()<pending.until){
+                    clearTimeout(refitTimer);
+                    refitTimer=setTimeout(()=>{if(recentRouteFit.current===pending&&mapRef.current===map)pending.apply();},150);
+                }
             }
         });
         observer.observe(el);
         return () => {
             observer.disconnect();
+            clearTimeout(refitTimer);
+            el.removeEventListener('pointerdown',cancelRefit);
+            el.removeEventListener('wheel',cancelRefit);
             map.remove();
             mapRef.current = null;
         };
     }, [area, onUnavailable]);
+
+    useEffect(()=>{
+        const map=mapRef.current;if(area!=='kuala-lumpur'||!loaded||!map)return;
+        let sequence=0,active=true,previous='';
+        const update=()=>{
+            const id=++sequence,b=map.getBounds();const bounds:[number,number,number,number]=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()];
+            onCityViewport?.(bounds,map.getZoom());
+            void loadCityMapView(cityTileBase(sitePath('/map-area/kuala-lumpur.geojson')),bounds,map.getZoom()).then(view=>{
+                if(!active||id!==sequence||mapRef.current!==map)return;
+                if(previous!==view.key){previous=view.key;(map.getSource('area') as GeoJSONSource).setData({type:'FeatureCollection',features:view.features});setCityView(view);}
+                setCityFailed(false);setMapReady(true);
+            }).catch(()=>{if(active&&id===sequence){setCityFailed(true);setMapReady(true);}});
+        };
+        map.on('moveend',update);map.on('resize',update);update();
+        return()=>{active=false;map.off('moveend',update);map.off('resize',update);};
+    },[loaded,area,onCityViewport]);
+    const status=area==='kuala-lumpur'&&mapReady?cityViewportStatus(cityView,cityFailed,language):'';
+    useEffect(()=>{onCityMapStatus?.(status);},[onCityMapStatus,status]);
 
     const active = routes?.find(route => route.id === activeRouteId) ?? routes?.[0];
     const activeCoordinates = active?.coordinates;
@@ -171,25 +208,25 @@ export default function ResidentMap3D({
         const map = mapRef.current;
         if (!loaded || !map) return;
         for(const id of DETAIL_LABEL_LAYERS)map.setLayoutProperty(id,'text-size',labelSize(id,labelScale));
-        for(const layer of detailLabelLayers())if(layer.type==='symbol'){map.setPaintProperty(layer.id,'text-color',highContrast?contrastLabel(mapTheme):themePaintValue(layer.paint?.['text-color'],mapTheme));map.setPaintProperty(layer.id,'text-halo-color',mapHalo(mapTheme));}
+        for(const layer of detailLabelLayers(area==='kuala-lumpur'))if(layer.type==='symbol'){map.setPaintProperty(layer.id,'text-color',highContrast?contrastLabel(mapTheme):themePaintValue(layer.paint?.['text-color'],mapTheme));map.setPaintProperty(layer.id,'text-halo-color',mapHalo(mapTheme));}
         for (const [selector, label] of [['zoom-in', 'Zoom in'], ['zoom-out', 'Zoom out']] as const) {
             const button = container.current?.querySelector(`.maplibregl-ctrl-${selector}`);
             button?.setAttribute('aria-label', residentText(language, label));
             button?.setAttribute('title', residentText(language, label));
         }
-    }, [loaded, labelScale, language,highContrast,mapTheme]);
+    }, [loaded, labelScale, language,highContrast,mapTheme,area]);
 
     useEffect(()=>{
         const map=mapRef.current;if(!loaded||!map)return;
         map.setLight(themeLight(mapTheme));
-        for(const layer of [...detailBaseLayers(),...detailBuildingLayers()]){
+        for(const layer of [...detailBaseLayers(area==='kuala-lumpur'),...detailBuildingLayers()]){
             if(!('paint' in layer)||!layer.paint)continue;
             for(const [key,value] of Object.entries(layer.paint))if(key.endsWith('color'))map.setPaintProperty(layer.id,key,themePaintValue(value,mapTheme));
         }
         map.setPaintProperty('ground-shadows','fill-color',themeColour('#3f4a64',mapTheme));
         // Route overlays keep their independent high-contrast outline; the
         // decorative theme changes no route costs or verification colours.
-    },[loaded,mapTheme]);
+    },[loaded,mapTheme,area]);
 
     useEffect(()=>{
         const map=mapRef.current;if(!loaded||!map)return;
@@ -250,16 +287,27 @@ export default function ResidentMap3D({
             }
             deferredCamera.current = null;
             const duration = reduceMotion ? 0 : 330;
+            const pitch=overviewPitch.current??map.getPitch();
+            overviewPitch.current=null;
             if (focusLat !== undefined && focusLng !== undefined) {
-                map.easeTo({ center: lngLat([focusLat, focusLng]), zoom: Math.max(17, map.getZoom()), duration });
+                map.easeTo({ center: lngLat([focusLat, focusLng]), zoom: Math.max(17, map.getZoom()), duration,pitch });
             } else {
                 map.fitBounds(fit, { padding: { top: 54, left: 35, right: 45, bottom: 65 }, maxZoom: 17.35,
-                    duration, pitch: map.getPitch(), bearing: map.getBearing() });
+                    duration, pitch, bearing: map.getBearing() });
             }
         };
         applyCamera();
-        return () => { if (deferredCamera.current === applyCamera) deferredCamera.current = null; };
-    }, [loaded, fit, focusLat, focusLng, reduceMotion]);
+        if(area==='kuala-lumpur'&&activeCoordinates?.length&&focusLat===undefined)recentRouteFit.current={until:performance.now()+1800,apply:applyCamera};
+        return () => { if (deferredCamera.current === applyCamera) deferredCamera.current = null;if(recentRouteFit.current?.apply===applyCamera)recentRouteFit.current=null; };
+    }, [loaded, fit, focusLat, focusLng, reduceMotion,area,activeCoordinates]);
+    useEffect(()=>{
+        const map=mapRef.current;if(!loaded||!map||area!=='kuala-lumpur'||!cityOverviewRequest)return;
+        recentRouteFit.current=null;
+        if(overviewPitch.current===null)overviewPitch.current=map.getPitch();
+        const [s,w,n,e]=PILOTS[area].bounds;
+        map.fitBounds([[w,s],[e,n]],{padding:24,pitch:0,bearing:0,duration:reduceMotion?0:350});
+    },[area,loaded,cityOverviewRequest,reduceMotion]);
+
 
     useEffect(() => {
         const map = mapRef.current;
@@ -381,12 +429,14 @@ export default function ResidentMap3D({
 
     return (
         <>
-            <div ref={container} style={{ position: 'absolute', inset: 0 }} data-map-canvas data-map-ready={mapReady}/>
+            <div ref={container} style={{ position: 'absolute', inset: 0 }} data-map-canvas data-map-ready={mapReady} data-city-tiles={cityView?.tiles} data-city-detail={cityView?.detailed}/>
+            {!onCityMapStatus&&status&&<p className="tg-city-map-status" role="status">{status}</p>}
             {!mapReady&&<div className="tg-map-loading" role="status"><span className="tg-map-spinner" aria-hidden/>{residentText(language,'Loading detailed map…')}</div>}
-            {loaded && <button type="button" className="tg-map-fit" onClick={() => mapRef.current?.fitBounds(fit, {
-                padding: { top: 54, left: 35, right: 45, bottom: 65 }, maxZoom: 17.35,
-                duration: reduceMotion ? 0 : 330,
-            })} aria-label={fitLabel??residentText(language,'Recenter')}><Crosshair size={17} aria-hidden /><span>{fitLabel??residentText(language,'Recenter')}</span></button>}
+            {loaded && <button type="button" className="tg-map-fit" onClick={() => {
+                const map=mapRef.current;if(!map)return;
+                const pitch=overviewPitch.current??map.getPitch();overviewPitch.current=null;
+                map.fitBounds(fit,{padding:{top:54,left:35,right:45,bottom:65},maxZoom:17.35,duration:reduceMotion?0:330,pitch,bearing:map.getBearing()});
+            }} aria-label={fitLabel??residentText(language,'Recenter')}><Crosshair size={17} aria-hidden /><span>{fitLabel??residentText(language,'Recenter')}</span></button>}
         </>
     );
 }

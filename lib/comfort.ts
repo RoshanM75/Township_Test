@@ -1,3 +1,4 @@
+import { KL_CITY_BOUNDS,inKualaLumpur } from './kl-boundary.ts';
 export interface WeatherHour {
     time: string; feels_like_c: number | null; air_temp_c: number | null;
     rain_probability: number | null; precipitation_mm: number | null;
@@ -11,6 +12,16 @@ export interface WalkingWeather {
     direct_radiation?:number|null; cloud_cover?:number|null; wind_kmh?:number|null;
 }
 const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : null;
+// Share a coarse 2.2 km forecast cell, not the walker's precise start or GPS
+// position. This is a regional forecast, not a measured pavement temperature.
+export function cityWeatherCell(origin:[number,number]):[number,number]{
+    const p=inKualaLumpur(origin)?origin:[3.1425,101.6955];
+    return [Number((Math.round(p[0]/.02)*.02).toFixed(2)),Number((Math.round(p[1]/.02)*.02).toFixed(2))];
+}
+export function validCityWeatherCell(p:[number,number]){
+    const [s,w,n,e]=KL_CITY_BOUNDS;
+    return p.every(v=>Number.isFinite(v)&&Math.abs(v/.02-Math.round(v/.02))<1e-6)&&p[0]>=s-.02&&p[0]<=n+.02&&p[1]>=w-.02&&p[1]<=e+.02;
+}
 export function weatherUrl(origin: [number, number]) {
     const query = new URLSearchParams({ latitude: String(origin[0]), longitude: String(origin[1]),
         current: 'temperature_2m,relative_humidity_2m,apparent_temperature,shortwave_radiation,direct_radiation,cloud_cover,wind_speed_10m',

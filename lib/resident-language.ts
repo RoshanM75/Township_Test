@@ -1,6 +1,17 @@
 export type ResidentLanguage = 'en' | 'ms';
 
 const malay = {
+    'View all Kuala Lumpur': 'Lihat seluruh Kuala Lumpur', 'Start near': 'Mula berhampiran',
+    'Zoom in for detailed paths and 3D buildings.': 'Zum masuk untuk laluan terperinci dan bangunan 3D.',
+    'Zoom in to see walking conditions.': 'Zum masuk untuk melihat keadaan laluan.',
+    'Building footprints are incomplete in this neighbourhood.': 'Data tapak bangunan di kejiranan ini tidak lengkap.',
+    'No mapped pedestrian paths in this view.': 'Tiada laluan pejalan kaki dipetakan dalam paparan ini.',
+    'Some map details are unavailable. Try zooming in or reconnecting.': 'Sesetengah butiran peta tidak tersedia. Cuba zum masuk atau sambung semula.',
+    'Loading city map…': 'Memuatkan peta bandar…',
+    'Local mapped walks; connection to the city core is incomplete.': 'Laluan tempatan dipetakan; sambungan ke pusat bandar tidak lengkap.',
+    'Same mapped network · access checks needed': 'Rangkaian peta yang sama · akses perlu disemak',
+    'Check the walking connection from your start': 'Semak sambungan pejalan kaki dari titik mula anda',
+    'Some KL neighbourhoods have separate mapped footpath networks. Choose a nearer starting point or a destination on the same mapped network.': 'Sesetengah kejiranan KL mempunyai rangkaian laluan yang berasingan. Pilih titik mula yang lebih dekat atau destinasi pada rangkaian peta yang sama.',
     'Download field-verification checklist':'Muat turun senarai semakan tapak',
     'Offline neighbourhood maps': 'Peta kejiranan luar talian', 'Map visual theme':'Tema visual peta','Classic map':'Peta klasik','Dark map':'Peta gelap','Enhanced map':'Peta dipertingkat', 'Simplified landmark models':'Model mercu tanda ringkas', 'Visual theme only; walking conditions are unchanged.':'Tema visual sahaja; keadaan laluan tidak berubah.', 'Simplified orientation model; not a measured shape.':'Model orientasi ringkas; bukan bentuk yang diukur.',
 

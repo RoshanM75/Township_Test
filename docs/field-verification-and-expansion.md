@@ -126,4 +126,4 @@ The next step is not just adding map coverage. The product's key asset is a reli
 3. **Walking coverage:** prove representative local journeys reach actual permitted access points; inspect critical crossings, level connections and required rests; publish measured completeness and unknowns per corridor.
 4. **Operational coverage:** named maintainer/reviewer, field check expiry, maintenance resolution loop and actual before/after improvement measurements. Expand the strongest repeatable process to other managed townships after it works in KL.
 
-Whole-KL navigation is a proposed next phase: the current repository still serves the existing Central KL, UM and Elmina pilot boundaries. No city-wide coverage claim is made by creating downloadable packs or adding map themes.
+Update on 1 December 2026: the municipal Kuala Lumpur dataset has been added; see [the city coverage and routing report](kuala-lumpur-city.md) for actual imported records, geographic coverage gaps and the current deployment architecture. Whole-city field verification and uniformly detailed building/canopy data remain future work.

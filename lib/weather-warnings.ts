@@ -17,6 +17,7 @@ export type WeatherWarnings =
     | { status: 'unavailable'; warnings: [] };
 
 const LOCAL_NAMES: Record<PilotId, RegExp> = {
+    'kuala-lumpur': /\bkuala lumpur\b/i,
     'pasar-seni': /\bkuala lumpur\b/i,
     'um-campus': /\b(?:kuala lumpur|petaling(?: jaya)?|universiti malaya)\b/i,
     elmina: /\b(?:selangor|petaling|shah alam)\b/i,

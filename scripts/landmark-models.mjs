@@ -12,7 +12,7 @@ function scaleRing(ring,factor){
 function regularPolygon(centre,radius){const ring=Array.from({length:12},(_,i)=>offsetMetres(centre,radius*Math.cos(i*Math.PI/6),radius*Math.sin(i*Math.PI/6)));ring.push(ring[0]);return {type:'Polygon',coordinates:[ring]};}
 export function buildLandmarkModels(area,elements,features){
     const models=[];
-    if(area==='pasar-seni'){
+    if(area==='pasar-seni'||area==='kuala-lumpur'){
         const tower=features.find(f=>f.properties.kind==='building'&&f.properties.osmRef==='way/645604854'&&f.properties.heightSource==='height');
         if(tower?.geometry.type==='Polygon'&&tower.properties.height>300){
             const {height:h,base=0,osmRef,sourceDate}=tower.properties;const ring=tower.geometry.coordinates[0];
@@ -42,7 +42,7 @@ export function buildLandmarkModels(area,elements,features){
     }
     // Low-rise campus orientation is more useful than adding distant
     // skyscrapers. This uses exact mapped footprint and floor-count estimate.
-    if(area==='um-campus'){
+    if(area==='um-campus'||area==='kuala-lumpur'){
         const hall=features.find(f=>f.properties.kind==='building'&&f.properties.osmRef==='way/278144675'&&f.properties.heightSource!=='approximate');
         if(hall&&hall.properties.volume!==false){const p=hall.properties;p.landmarkReplacement='um-hall';models.push(model('um-hall','Dewan Tunku Canselor',hall.geometry,p.base,p.height,p.osmRef,{sourceDate:p.sourceDate,landmarkTier:'body',heightSource:p.heightSource}));}
     }

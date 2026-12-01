@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdir,writeFile,readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync,gzipSync } from 'node:zlib';
 import { pointInPilot } from '../lib/pilots.ts';
+import { cityContainsLine } from '../lib/kl-boundary.ts';
 import { gisLayers } from './pilot-snapshot.mjs';
 import { attachLocalDirectory } from './pilot-place-directory.mjs';
 import { attachKLExpansion } from './pilot-kl-expansion.mjs';
@@ -11,7 +12,7 @@ import { attachKLExpansion } from './pilot-kl-expansion.mjs';
 export async function loadPagesPilot(path,area='pasar-seni',{ includeExpansion = true } = {}){
     let contents;
     try{contents=await readFile(path,'utf8');}
-    catch(error){if(error.code==='ENOENT')return null;throw error;}
+    catch(error){if(error.code!=='ENOENT')throw error;try{contents=gunzipSync(await readFile(path+'.gz')).toString('utf8');}catch(other){if(other.code==='ENOENT')return null;throw other;}}
     const bundle=JSON.parse(contents);
     validatePilotSnapshot(bundle,area);
     const folder = dirname(path);
@@ -91,15 +92,15 @@ export function attachPilotDetails(bundle,supplement){
     return enriched;
 }
 
-export function pagesPilotMetadata(kl,um){
-    const areas=[...(kl?['pasar-seni']:[]),...(um?['um-campus']:[]),'elmina'];
+export function pagesPilotMetadata(kl,um,city){
+    const areas=[...(city?['kuala-lumpur']:[]),...(kl?['pasar-seni']:[]),...(um?['um-campus']:[]),'elmina'];
     return {areas,default_area:areas[0],
-        pilot_status:{'pasar-seni':kl?'available':'awaiting-source-data','um-campus':um?'available':'awaiting-source-data',elmina:'available'}};
+        pilot_status:{...(city===undefined?{}:{'kuala-lumpur':city?'available':'awaiting-source-data'}),'pasar-seni':kl?'available':'awaiting-source-data','um-campus':um?'available':'awaiting-source-data',elmina:'available'}};
 }
 
 /** Fail before a source build could publish private records or a mismatched graph. */
 export function validatePilotSnapshot(bundle,area=bundle.area_id){
-    assert.ok(['pasar-seni','um-campus'].includes(bundle.area_id),'Unknown source pilot.');
+    assert.ok(['kuala-lumpur','pasar-seni','um-campus'].includes(bundle.area_id),'Unknown source pilot.');
     assert.equal(bundle.area_id,area,'Source bundle belongs to another pilot.');
     const {graph,walking,context}=bundle;
     assert.ok(graph.nodes.length&&graph.edges.length,'The pilot needs a real pedestrian network.');
@@ -117,6 +118,7 @@ export function validatePilotSnapshot(bundle,area=bundle.area_id){
         assert.ok(e.pedestrian_access===true&&e.kind!=='street','Road carriageways must not become walking routes.');
         assert.ok(nodes.has(e.from_node)&&nodes.has(e.to_node)&&e.length_m>0);
         assert.ok(e.geometry.length>=2&&e.geometry.every(p=>p.length===2&&p.every(Number.isFinite)));
+        if(area==='kuala-lumpur')assert.ok(cityContainsLine(e.geometry),'A city route crosses the municipal boundary.');
     }
     const assets=new Map(walking.assets.map(a=>[a.id,a]));
     assert.equal(assets.size,walking.assets.length);
@@ -137,7 +139,9 @@ export function validatePilotSnapshot(bundle,area=bundle.area_id){
 export async function writePublicSnapshot(directory,snapshot){
     await mkdir(directory,{recursive:true});
     for(const [name,value] of Object.entries({graph:snapshot.graph,'walking-data':snapshot.walking,hazards:snapshot.hazards,reports:snapshot.reports,context:snapshot.context})){
-        await writeFile(resolve(directory,`${name}.json`),JSON.stringify(value));
+        const json=JSON.stringify(value);
+        await writeFile(resolve(directory,`${name}.json`),json);
+        if(snapshot.area_id==='kuala-lumpur'&&['graph','walking-data','context'].includes(name))await writeFile(resolve(directory,`${name}.json.gz`),gzipSync(json,{level:6}));
     }
 }
 

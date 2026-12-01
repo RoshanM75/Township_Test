@@ -16,7 +16,7 @@ from osgeo import gdal, ogr, osr
 
 gdal.UseExceptions()
 ROOT = Path(__file__).resolve().parents[1]
-BOUNDS = {'pasar-seni': (3.116, 101.665, 3.162, 101.720), 'um-campus': (3.109, 101.634, 3.136, 101.671), 'elmina': (3.16, 101.49, 3.20, 101.53)}
+BOUNDS = {'kuala-lumpur': (3.0333979, 101.615139, 3.2445538, 101.7584948), 'pasar-seni': (3.116, 101.665, 3.162, 101.720), 'um-campus': (3.109, 101.634, 3.136, 101.671), 'elmina': (3.16, 101.49, 3.20, 101.53)}
 
 
 def digest(path):

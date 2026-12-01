@@ -57,7 +57,7 @@ export function attachKLExpansion(bundle, expansion) {
     };
 }
 
-export function klNeighbourhoods(anchors, graph, origin) {
+export function klNeighbourhoods(anchors, graph, origin, pilot=area) {
     const { component } = networkCoverage(graph.nodes, graph.edges, []);
     const originNode = graph.nodes.find(node => node.lat === origin[0] && node.lng === origin[1]);
     const core = originNode && component.get(originNode.id);
@@ -78,7 +78,7 @@ export function klNeighbourhoods(anchors, graph, origin) {
             if ((pathsByComponent.get(key) ?? 0) < 5) return [];
             return [edge.geometry[0], edge.geometry.at(-1)].flatMap(([x, y]) => {
                 const distance = metres([x, y], [lng, lat]);
-                return distance <= 100 && pointInPilot([y, x], area)
+                return distance <= (pilot==='kuala-lumpur'?350:100) && pointInPilot([y, x], pilot)
                     ? [{ coordinates: [y, x], distance, edge_id: edge.id, connected: key === core }] : [];
             });
         });

@@ -227,3 +227,7 @@
 
 .resident-map[data-map-theme=dark],.resident-map[data-map-theme=dark] .leaflet-container{background:#17282f;}
 .tg-map-download-link{font-weight:700;min-height:2.6rem;display:flex;align-items:center;padding:.3rem .6rem;border:1px solid var(--line,#dedbd5);border-radius:.65rem;background:var(--surface,#fffefa);}
+
+/* A short, non-interactive coverage note; keep map controls and route pins usable. */
+.tg-city-map-status{position:absolute;z-index:1004;top:4.4rem;left:.6rem;max-width:min(69%,20rem);margin:0;padding:.36rem .55rem;border-radius:.55rem;background:rgba(255,253,250,.96);color:#51494d;font-size:.75rem;line-height:1.3;box-shadow:0 1px 4px #0002;pointer-events:none}
+.tg-city-coverage-note{pointer-events:none;font-size:.75rem}

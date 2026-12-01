@@ -32,7 +32,7 @@ function searchName(value: string) {
     return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-export function searchResidentPlaces(places: WalkingAsset[], query: string, featured: string[], connected: ReadonlySet<string>) {
+export function searchResidentPlaces(places: WalkingAsset[], query: string, featured: string[], connected: ReadonlySet<string>,origin?:[number,number]) {
     const term = searchName(query);
     const words = term.split(' ');
     const ranks = new Map(featured.map((id, index) => [id, index]));
@@ -42,6 +42,7 @@ export function searchResidentPlaces(places: WalkingAsset[], query: string, feat
         if (!words.every(word => text.includes(word))) return [];
         return [{ place, label, match: !term ? 0 : label === term ? 0 : label.startsWith(term) ? 1 : label.includes(term) ? 2 : 3 }];
     }).sort((a, b) => a.match - b.match || Number(connected.has(b.place.id)) - Number(connected.has(a.place.id)) ||
+        (origin?metres([a.place.lng,a.place.lat],[origin[1],origin[0]])-metres([b.place.lng,b.place.lat],[origin[1],origin[0]]):0) ||
         (ranks.get(a.place.id) ?? Infinity) - (ranks.get(b.place.id) ?? Infinity) || a.label.localeCompare(b.label))
         .map(result => result.place);
 }

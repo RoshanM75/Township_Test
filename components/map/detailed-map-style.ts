@@ -44,7 +44,7 @@ export const LANDMARK_LAYERS=['landmark-volumes'] as const;
 export const INSPECT_BASE_LAYERS=[...LANDMARK_LAYERS,...PEDESTRIAN_DETAIL_LAYERS,'district-labels','place-labels','local-landmark-labels','building-labels','business-labels','path-labels','street-labels','minor-street-labels','contour-labels','building-volumes','canopy-volumes','building-footprints','covered-paths','crossings','steps-paths','reference-paths','restricted-paths','streets','minor-streets','bridges','bridge-service','underground-streets','railways','bridge-railways','underground-railways'];
 export const DETAIL_LABEL_LAYERS=['district-labels','place-labels','local-landmark-labels','building-labels','business-labels','path-labels','street-labels','minor-street-labels','contour-labels'] as const;
 export function labelSize(layer:typeof DETAIL_LABEL_LAYERS[number],scale:number):ExpressionSpecification|number{
-    if(layer==='district-labels')return 14*scale;
+    if(layer==='district-labels')return ['interpolate',['linear'],['zoom'],9,10.5*scale,12.5,14*scale];
     if(layer==='place-labels'||layer==='local-landmark-labels')return ['interpolate',['linear'],['zoom'],14,11.5*scale,18,13.5*scale];
     if(layer==='street-labels')return ['interpolate',['linear'],['zoom'],14,10.5*scale,19,12.5*scale];
     if(layer==='business-labels'||layer==='path-labels'||layer==='contour-labels')return 10.5*scale;
@@ -56,12 +56,12 @@ function pointLabel(id:typeof DETAIL_LABEL_LAYERS[number],kinds:string[],zoom:nu
         'text-pitch-alignment':'viewport','text-rotation-alignment':'viewport','text-variable-anchor':['center','bottom','top','left','right'],'text-radial-offset':.35,
         'symbol-sort-key':['get','priority']},paint:{...labelHalo,'text-color':colour}};
 }
-export function detailLabelLayers():LayerSpecification[]{
+export function detailLabelLayers(city=false):LayerSpecification[]{
     const lineLabel=(id:typeof DETAIL_LABEL_LAYERS[number],filter:ExpressionSpecification,minzoom:number,colour:string):SymbolLayerSpecification=>({
         id,type:'symbol',source:'area',minzoom,filter:all(filter,named),layout:{...textLayout,'symbol-placement':'line','symbol-spacing':230,'text-max-angle':35,
             'text-size':labelSize(id,1),'text-pitch-alignment':'viewport'},paint:{...labelHalo,'text-color':colour}});
     return [
-        pointLabel('district-labels',['district'],12.8,'#60554b'),
+        pointLabel('district-labels',['district'],city?10:12.8,'#60554b'),
         pointLabel('place-labels',['station','green','water','pitch','landmark'],14.8,['match',get('labelKind'),'station',C.station,['green','pitch'],'#416447','water','#38687e',C.place]),
         pointLabel('local-landmark-labels',['health'],16.3,C.health,true),
         lineLabel('street-labels',all(kind('street'),equals('road','major'),visibleRoad),14.3,C.label),
@@ -73,7 +73,7 @@ export function detailLabelLayers():LayerSpecification[]{
     ];
 }
 
-export function detailBaseLayers():LayerSpecification[]{
+export function detailBaseLayers(city=false):LayerSpecification[]{
     const publicPath=all(kind('path'),['!',get('restricted')],['!=',get('structure'),'tunnel']);
     const pathWidth:ExpressionSpecification=['interpolate',['linear'],['zoom'],15,1.15,18,2.1,21,4.4];
     return [
@@ -83,10 +83,14 @@ export function detailBaseLayers():LayerSpecification[]{
         {id:'sports-pitches',type:'fill',source:'area',filter:kind('pitch'),paint:{'fill-color':C.pitch,'fill-outline-color':'#aac5a4'}},
         {id:'water-areas',type:'fill',source:'area',filter:kind('water'),paint:{'fill-color':C.water,'fill-outline-color':C.waterEdge}},
         {id:'public-spaces',type:'fill',source:'area',filter:['in',get('kind'),['literal',['plaza','parking','deck']]],paint:{'fill-color':['match',get('kind'),'plaza',C.plaza,'deck',C.deck,C.parking],'fill-outline-color':'#ccc5b7'}},
+        {id:'city-boundary',type:'line',source:'area',minzoom:8,filter:all(kind('boundary'),['==',get('cityBoundary'),true]),paint:{'line-color':'#8b283f','line-width':2.4,'line-opacity':.85,'line-dasharray':[3,2]}},
         {id:'terrain-contours',type:'line',source:'area',minzoom:13.5,filter:kind('contour'),layout:{visibility:'none'},paint:{'line-color':C.contour,'line-width':['case',get('major'),.85,.6],'line-opacity':.42}},
         {id:'watercourses',type:'line',source:'area',filter:kind('watercourse'),paint:{'line-color':C.waterEdge,'line-width':['interpolate',['linear'],['zoom'],13,1.1,18,['case',equals('waterway','river'),5,2.1],21,8]}},
         {id:'underground-streets',type:'line',source:'area',filter:all(kind('street'),equals('structure','tunnel')),paint:{'line-color':C.underground,'line-width':scaledRoad(.45),'line-opacity':.42,'line-dasharray':[2,2]}},
         {id:'underground-railways',type:'line',source:'area',filter:all(kind('rail'),equals('structure','tunnel')),paint:{'line-color':C.underground,'line-width':1.6,'line-opacity':.6,'line-dasharray':[2,2]}},
+        // A readable municipal overview, below the normal neighbourhood
+        // street layers. Use only actual arterial/primary roads at this scale.
+        ...(city?[{id:'city-overview-streets',type:'line',source:'area',minzoom:8,maxzoom:10.5,filter:all(kind('street'),['in',get('roadClass'),['literal',['arterial','primary']]],visibleRoad),layout:rounded,paint:{'line-color':['match',get('roadClass'),'arterial',C.majorEdge,C.primary],'line-width':['match',get('roadClass'),'arterial',1.35,.8],'line-opacity':.82}} satisfies LineLayerSpecification]:[]),
         ...roads('surface','minor-streets',true),...roads('surface','streets',false),...rail('surface','railways'),
         ...roads('bridge','bridge-service',true),...roads('bridge','bridges',false),...rail('bridge','bridge-railways'),
         {id:'boundary-lines',type:'line',source:'area',minzoom:17,filter:kind('boundary'),paint:{'line-color':C.boundary,'line-width':.8,'line-dasharray':[2,2]}},

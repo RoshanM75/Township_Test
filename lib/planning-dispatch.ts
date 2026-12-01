@@ -1,3 +1,4 @@
+import { windowCitySnapshot } from './city-routing.ts';
 import { planCommunityJourney, planJourney, planReturnWalk, reachablePlaces } from './journeys.ts';
 import { findFacilities, type FacilityKind } from './walk-tools.ts';
 import type { PathNode, PathEdge, HazardReport, Mode } from './routing.ts';
@@ -43,7 +44,17 @@ export type PlanningCommand = SearchCommand | { type: 'impact'; request: ImpactR
     mode: Mode;
 };
 
-export function dispatchPlan(snapshot: PlanningSnapshot, command: PlanningCommand) {
+export function dispatchPlan(snapshot:PlanningSnapshot,command:PlanningCommand){
+    // Search only an attainable geographic window first. For a no-match
+    // point-to-point/errand journey, retain the full-network diagnostics and
+    // bigger-budget suggestion instead of confusing the window with a gap.
+    const local=windowCitySnapshot(snapshot,command);
+    const result=dispatchWithin(local,command);
+    if(local!==snapshot&&['journey','errands'].includes(command.type)&&result&&'recommended' in result&&result.recommended===null)return dispatchWithin(snapshot,command);
+    return result;
+}
+
+function dispatchWithin(snapshot: PlanningSnapshot, command: PlanningCommand) {
     const { nodes, edges, walking, hazards, shade, weather } = snapshot;
     if(command.type!=='impact'&&command.type!=='departures'&&weather)command={...command,input:{...command.input,weather}};
     const model = shade && solarModel(shade);

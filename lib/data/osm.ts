@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
+import { SpatialGrid,geometryBounds,padBounds } from '../spatial-grid.ts';
 import { metres, pointAt, projectPoint } from '../walking-geometry.ts';
 import type { PathEdge, PathNode } from '../routing.ts';
 import type { WalkingAsset, ObservationValue, PlaceCategory } from '../walking.ts';
 import type { PilotId, PilotContext } from '../pilots.ts';
-import { KL_CORE_BOUNDS, PILOTS, pointInBounds } from '../pilots.ts';
+import { KL_CORE_BOUNDS, PILOTS, pointInBounds, pointInPilot } from '../pilots.ts';
 
 export interface OsmElement { type: 'node'|'way'|'relation'; id: number; lat?: number; lon?: number; nodes?: number[];
     geometry?: Array<{lat:number;lon:number}>; center?:{lat:number;lon:number}; tags?:Record<string,string>;
@@ -55,7 +56,7 @@ function classification(t:Record<string,string>,area:PilotId): {kind:WalkingAsse
     if(t.shop)return {kind:'destination',category:'shopping',fallback:'Mapped shop'};
     if(t.leisure==='park'||t.leisure==='garden')return {kind:'destination',category:'park',fallback:'Mapped park'};
     if(area==='um-campus' && (t.building||t.amenity==='college'||t.amenity==='university'||t.leisure==='sports_centre'))return {kind:'destination',category:'community',fallback:'Mapped campus place'};
-    if(t.amenity==='community_centre'||t.amenity==='library'||t.amenity==='place_of_worship'||t.tourism||t.historic||t.place==='square')return {kind:'destination',category:'community',fallback:'Mapped place'};
+    if(t.amenity==='community_centre'||t.amenity==='library'||(area==='kuala-lumpur'&&['university','college','school','cinema'].includes(t.amenity))||t.amenity==='place_of_worship'||t.tourism||t.historic||t.place==='square')return {kind:'destination',category:'community',fallback:'Mapped place'};
     return null;
 }
 
@@ -65,15 +66,12 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
     const assets:WalkingAsset[]=[];const used=new Set<string>();
     const entranceElements=raw.elements.filter(e=>e.type==='node'&&e.tags?.entrance&&e.tags.entrance!=='no');
     const buildings=raw.elements.filter(e=>e.type==='way'&&e.tags?.building&&e.geometry&&e.nodes);
-    const searchable = edges.filter(edge => edge.pedestrian_access !== false && edge.kind !== 'street').map(edge => {
-        const lats = edge.geometry.map(p => p[1]), lngs = edge.geometry.map(p => p[0]);
-        return { edge, bounds: [Math.min(...lats) - .001, Math.min(...lngs) - .001, Math.max(...lats) + .001, Math.max(...lngs) + .001] };
-    });
-    const nearest = (p: [number, number], level?: string) => searchable
-        .filter(item => {
-            const edgeLevel = (item.edge as PathEdge & {level?: string}).level;
-            return pointInBounds(p, item.bounds) && (!level || !edgeLevel || edgeLevel === level);
-        }).map(({edge}) => ({edge, ...projectPoint(edge.geometry, [p[1], p[0]])})).sort((a, b) => a.distance - b.distance)[0];
+    const searchable=new SpatialGrid<PathEdge>(.0025),buildingIndex=new SpatialGrid<OsmElement>(.0025);
+    for(const edge of edges)if(edge.pedestrian_access!==false&&edge.kind!=='street')searchable.add(edge,padBounds(geometryBounds(edge.geometry),.001));
+    for(const b of buildings)buildingIndex.add(b,geometryBounds(lineGeometry(b)));
+    const nearest = (p:[number,number],level?:string) => searchable.query([p[0],p[1],p[0],p[1]])
+        .filter(edge=>{const edgeLevel=(edge as PathEdge & {level?:string}).level;return !level||!edgeLevel||edgeLevel===level;})
+        .map(edge=>({edge,...projectPoint(edge.geometry,[p[1],p[0]])})).sort((a,b)=>a.distance-b.distance)[0];
     const make=(element:OsmElement,p:[number,number],kind:WalkingAsset['kind'],category:PlaceCategory,name:string,key:string,parent:string|null=null):WalkingAsset=>{
         const t=element.tags??{},near=nearest(p,t.level),joined=near&&near.distance<=30?near:null;
         const properties:Record<string,ObservationValue>={osm_type:element.type,osm_id:String(element.id),...(t.opening_hours?{opening_hours:t.opening_hours}:{}),
@@ -90,7 +88,7 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
     };
     for(const element of raw.elements){
         const t=element.tags??{},classificationResult=classification(t,area),p=representative(element);
-        if(!classificationResult||!p||!pointInBounds(p,bounds)||['no','private'].includes(t.access))continue;
+        if(!classificationResult||!p||!pointInBounds(p,bounds)||(area==='kuala-lumpur'&&!pointInPilot(p,area))||['no','private'].includes(t.access))continue;
         if(!t.name&&!t['name:en']&&classificationResult.kind==='destination'&&!t.shop)continue;
         const {kind,category,fallback}=classificationResult,key=`osm:${element.type}:${element.id}`;
         if(used.has(key))continue;used.add(key);
@@ -98,7 +96,7 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
         const place=make(element,p,kind,category,kind==='transit'&&t.ref&&!name.includes(t.ref)?`${name} · ${t.ref}`:name,key);
         if(kind==='destination'||kind==='transit'){
             place.edge_id=null;place.edge_fraction=null;place.connection_distance_m=null;place.anchor_lat=null;place.anchor_lng=null;
-            const containing=element.nodes?element:buildings.find(b=>contains(b.geometry!,p));
+            const containing=element.nodes?element:buildingIndex.query([p[0],p[1],p[0],p[1]]).find(b=>contains(b.geometry!,p));
             let doors=entranceElements.filter(e=>containing?.nodes?.includes(e.id)&&!['no','private'].includes(e.tags?.access??''));
             if(kind==='transit'){
                 // A nearby metro entrance may serve a different station or paid concourse.
@@ -109,11 +107,27 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
                 doors=[...doors,...subways.filter(e=>!doors.some(d=>d.id===e.id))];
             }
             assets.push(place);
-            if(doors.length){for(const door of doors){const position=representative(door);if(!position||!pointInBounds(position,PILOTS[area].bounds))continue;const access=make(door,position,'entrance',category,`${place.name} · ${door.tags?.ref||door.tags?.name||'mapped entrance'}`,`${key}:door:${door.id}`,place.id);
+            if(doors.length){for(const door of doors){const position=representative(door);if(!position||!pointInPilot(position,area))continue;const access=make(door,position,'entrance',category,`${place.name} · ${door.tags?.ref||door.tags?.name||'mapped entrance'}`,`${key}:door:${door.id}`,place.id);
                 if(!door.tags?.opening_hours&&t.opening_hours){access.properties.opening_hours=t.opening_hours;access.properties.opening_hours_source=place.source_ref;}
                 access.properties.connection_model='mapped_entrance';assets.push(access);}}
-            else { const access=make(element,p,'entrance',category,`${place.name} · approximate approach`,`${key}:approach`,place.id);
-                access.properties.connection_model='approximate_approach';assets.push(access); }
+            else {
+                // For a city park polygon, a real mapped ground-level public
+                // path inside its boundary is a legitimate place to finish a
+                // walk. Do not invent an entrance or snap through the park fence.
+                let accessPoint=p,parkPath:PathEdge|undefined;
+                if(area==='kuala-lumpur'&&kind==='destination'&&category==='park'&&element.geometry&&element.geometry.length>=4){
+                    const ring=element.geometry,bounds=geometryBounds(lineGeometry(element));
+                    const candidates=searchable.query(bounds).filter(edge=>!edge.has_steps&&!edge.is_crossing&&
+                        !['layer','level','bridge','tunnel'].some(k=>{const v=(edge as unknown as Record<string,unknown>)[k];return !!v&&v!=='0'&&v!=='no';})).flatMap(edge=>{
+                            return edge.geometry.filter(([lng,lat])=>contains(ring,[lat,lng])).map(([lng,lat])=>({p:[lat,lng] as [number,number],edge}));
+                        }).sort((a,b)=>metres([a.p[1],a.p[0]],[p[1],p[0]])-metres([b.p[1],b.p[0]],[p[1],p[0]]));
+                    if(candidates.length&&pointInPilot(candidates[0].p,area)){accessPoint=candidates[0].p;parkPath=candidates[0].edge;}
+                }
+                const access=make(element,accessPoint,'entrance',category,`${place.name} · ${parkPath?'mapped path inside park':'approximate approach'}`,`${key}:approach`,place.id);
+                access.properties.connection_model='approximate_approach';
+                if(parkPath){const anchor=projectPoint(parkPath.geometry,[accessPoint[1],accessPoint[0]]);access.edge_id=parkPath.id;access.edge_fraction=anchor.fraction;access.connection_distance_m=0;access.anchor_lat=anchor.point[1];access.anchor_lng=anchor.point[0];access.properties.arrival_reference='mapped public path within park; actual entrance not established';}
+                assets.push(access);
+            }
         } else assets.push(place);
     }
     const ids=new Set<string>();for(const asset of assets){if(ids.has(asset.id))throw new Error('Duplicate place identity.');ids.add(asset.id);}

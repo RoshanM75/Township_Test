@@ -32,6 +32,8 @@ if (!inFile) {
 const WALKWAYS = new Set(['footway', 'path', 'pedestrian', 'steps', 'crossing']);
 const SHARED_PATHS = new Set(['cycleway', 'service', 'track']);
 const PUBLIC_FOOT_ACCESS = new Set(['yes', 'designated', 'permissive']);
+const cityMode=args.includes('--city');
+if(cityMode)WALKWAYS.add('corridor');
 
 // ---------------------------------------------------------------- helpers
 const R = 6371000;
@@ -59,6 +61,7 @@ const raw = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const ways = (raw.elements || []).filter((el) => {
   if (el.type !== 'way' || !el.nodes || !el.geometry || el.nodes.length !== el.geometry.length) return false;
   const hw = el.tags?.highway;
+  if(cityMode&&(el.tags?.['foot:conditional']||el.tags?.['access:conditional']||el.tags?.area==='yes'))return false;
   if (!hw || (el.tags.foot && !PUBLIC_FOOT_ACCESS.has(el.tags.foot))) return false;
   const explicitFootAccess = PUBLIC_FOOT_ACCESS.has(el.tags.foot);
   if (el.tags.access && !['yes', 'designated', 'permissive', 'public'].includes(el.tags.access) && !explicitFootAccess) return false;

@@ -42,7 +42,7 @@ export function createOfflineMap(canvas:HTMLCanvasElement,pack:NeighbourhoodPack
         const a=screen([-extentX,-extentY]),b=screen([extentX,extentY]);ctx!.save();ctx!.beginPath();ctx!.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx!.clip();ctx!.fillStyle=themeColour(mapColors.ground,theme);ctx!.fillRect(0,0,w,h);
         const cornerA=unproject(world([-30,h+30])),cornerB=unproject(world([w+30,-30]));const viewport:NeighbourhoodBounds=[cornerA[0],cornerA[1],cornerB[0],cornerB[1]];
         const visible=features.filter(f=>boundsIntersect(f.bounds,viewport));
-        for(const f of visible){const p=f.feature.properties;if(p.kind==='landmark-model'||p.kind==='label'||p.kind==='tree')continue;
+        for(const f of visible){const p=f.feature.properties;if(p.kind==='landmark-model'||p.kind==='label')continue;
             // Local pack scale is metres per screen pixel; minor features appear
             // progressively as the walker zooms in.
             if(f.polygon){
@@ -50,6 +50,7 @@ export function createOfflineMap(canvas:HTMLCanvasElement,pack:NeighbourhoodPack
                 trace(f.paths,true);ctx!.fillStyle=themeColour(polygonColour(p),theme);ctx!.globalAlpha=p.modelKind==='roof'?.7:1;ctx!.fill('evenodd');ctx!.globalAlpha=1;
                 if(p.kind==='building'&&s>.16)stroke(f.paths,themeColour(mapColors.buildingOutline,theme),.6,[],.8,true);
             }else if(f.point){
+                if(p.kind==='tree'){if(s<.65)continue;const [x,y]=screen(f.paths[0][0]);ctx!.beginPath();ctx!.arc(x,y,2.5,0,Math.PI*2);ctx!.fillStyle=themeColour('#86a982',theme);ctx!.fill();continue;}
                 if(s<.32||p.kind!=='infrastructure')continue;const [x,y]=screen(f.paths[0][0]);ctx!.beginPath();ctx!.arc(x,y,3,0,Math.PI*2);ctx!.fillStyle=themeColour(infrastructureColour(p),theme);ctx!.fill();
             }else if(p.kind==='street'){
                 if(p.road!=='major'&&s<.08)continue;
