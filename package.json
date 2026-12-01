@@ -19,6 +19,8 @@
     "data:refresh": "node scripts/refresh-pilot.mjs",
     "data:rebuild": "node scripts/refresh-pilot.mjs --offline --osm-file data/pasar-seni/source/pasar-seni-osm.json.gz --population-file data/pasar-seni/source/population_district.csv.gz",
     "data:expand:kl": "node scripts/expand-kl-map.mjs",
+    "data:city:prepare": "node scripts/prepare-kl-city.mjs",
+    "data:city:graph": "node scripts/build-kl-city-bundle.mjs",
     "data:refresh:um": "node scripts/refresh-um-campus.mjs",
     "data:offline": "node scripts/build-planning-worker.mjs && node scripts/build-map-area.mjs && node scripts/build-offline-neighbourhoods.mjs",
     "data:map": "node scripts/build-map-area.mjs",

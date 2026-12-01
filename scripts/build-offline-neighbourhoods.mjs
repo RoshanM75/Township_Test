@@ -13,7 +13,7 @@ await mkdir(out,{recursive:true});await mkdir(new URL('.local/',root),{recursive
 const read=async url=>JSON.parse(await readFile(url,'utf8'));
 const entries=[];
 const exampleOnly=process.argv.includes('--example-only');
-for(const area of (exampleOnly?['elmina']:['pasar-seni','um-campus','elmina'])){
+for(const area of (exampleOnly?['elmina']:['kuala-lumpur','pasar-seni','um-campus','elmina'])){
     let bundle;
     if(area==='elmina'){
         const graphPath=fileURLToPath(new URL('.local/offline-graph.json',root));

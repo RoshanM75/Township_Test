@@ -8,6 +8,7 @@ import { DESTINATIONS } from '@/lib/precinct';
 import './home.css';
 
 const areaCards=[
+    { id:'kuala-lumpur', title:'Kuala Lumpur city', tag:'Citywide walking map', description:'Explore the municipal walking network, from Kepong and Wangsa Maju to Cheras and Bukit Jalil. Coverage varies by neighbourhood.', Icon:MapPin },
     { id:'pasar-seni', title:'Central Kuala Lumpur', tag:'City neighbourhoods', description:'Pasar Seni, Brickfields, Bangsar, Pudu, Bukit Bintang and the gardens.', Icon:TrainFront },
     { id:'um-campus', title:'Universiti Malaya', tag:'Campus life', description:'Walk between classes, libraries, colleges and everyday campus facilities.', Icon:BookOpen },
     { id:'elmina', title:'Elmina', tag:'Township example', description:'Explore a neighbourhood walking network with the mapped bridges example.', Icon:Route },
@@ -43,7 +44,7 @@ export default function Home() {
                         <span><Sun size={16} aria-hidden/>Shade and weather</span>
                     </div>
                 </section>
-                <HomeWalkPreview />
+                <HomeWalkPreview area={isPilotAvailable('pasar-seni')?'pasar-seni':DEFAULT_PILOT}/>
             </div>
 
             <section id="walking-areas" className="tg-home-section" aria-labelledby="walking-areas-title">

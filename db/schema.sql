@@ -142,9 +142,9 @@ BEGIN
         IF NOT EXISTS (
             SELECT 1 FROM pg_constraint
             WHERE conrelid = table_name::regclass AND conname = constraint_name
-              AND strpos(pg_get_constraintdef(oid), 'um-campus') > 0
+              AND strpos(pg_get_constraintdef(oid), 'kuala-lumpur') > 0
         ) THEN
-            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I, ADD CONSTRAINT %I CHECK (area_id IN (''elmina'',''pasar-seni'',''um-campus''))',
+            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I, ADD CONSTRAINT %I CHECK (area_id IN (''elmina'',''pasar-seni'',''um-campus'',''kuala-lumpur''))',
                 table_name, constraint_name, constraint_name);
         END IF;
     END LOOP;
@@ -189,7 +189,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS community_routes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     submission_id UUID NOT NULL,
-    area_id TEXT NOT NULL CHECK (area_id IN ('elmina','pasar-seni','um-campus')),
+    area_id TEXT NOT NULL CHECK (area_id IN ('elmina','pasar-seni','um-campus','kuala-lumpur')),
     dataset_id TEXT NOT NULL,
     title TEXT NOT NULL,
     notes TEXT NOT NULL,
@@ -223,7 +223,7 @@ ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMPTZ;
 
 -- Ownership is recorded against exact pilot targets. Existing cases keep their assigned team.
 CREATE TABLE IF NOT EXISTS maintenance_responsibilities (
-    area_id TEXT NOT NULL CHECK (area_id IN ('elmina','pasar-seni','um-campus')),
+    area_id TEXT NOT NULL CHECK (area_id IN ('elmina','pasar-seni','um-campus','kuala-lumpur')),
     target_type TEXT NOT NULL CHECK (target_type IN ('edge','asset')),
     target_id BIGINT NOT NULL,
     team TEXT NOT NULL CHECK (char_length(team) BETWEEN 1 AND 120),
@@ -246,3 +246,17 @@ CREATE TABLE IF NOT EXISTS maintenance_assignments (
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (report_id,version)
 );
+
+-- Expand the two additional area-scoped operator tables for existing installs.
+DO $$
+DECLARE table_name text; constraint_name text;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY['community_routes','maintenance_responsibilities'] LOOP
+        constraint_name := table_name || '_area_id_check';
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=table_name::regclass
+            AND conname=constraint_name AND strpos(pg_get_constraintdef(oid),'kuala-lumpur')>0) THEN
+            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I, ADD CONSTRAINT %I CHECK (area_id IN (''elmina'',''pasar-seni'',''um-campus'',''kuala-lumpur''))',
+                table_name,constraint_name,constraint_name);
+        END IF;
+    END LOOP;
+END $$;

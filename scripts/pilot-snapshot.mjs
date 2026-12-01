@@ -10,7 +10,9 @@ export function createPilotSnapshot(rawGraph,osm,inputs={},now=new Date().toISOS
     const assets=mappedAssets(osm,graph.edges,area).sort((a,b)=>Number(a.parent_id!==null)-Number(b.parent_id!==null)||Number(a.id)-Number(b.id));
     const origin=pilotOrigin(graph.nodes,graph.edges,area),{coverage,component,largest}=networkCoverage(graph.nodes,graph.edges,assets);
     const destinations=assets.filter(a=>a.kind==='destination'||a.kind==='transit');
-    const connected=destinations.filter(a=>assets.some(e=>e.parent_id===a.id&&e.edge_id!==null&&component.get(graph.edges.find(p=>p.id===e.edge_id)?.from_node)===largest));
+    const edgeIndex=new Map(graph.edges.map(e=>[e.id,e]));
+    const connectedParents=new Set(assets.filter(e=>e.parent_id!==null&&e.edge_id!==null&&component.get(edgeIndex.get(e.edge_id)?.from_node)===largest).map(e=>e.parent_id));
+    const connected=destinations.filter(a=>connectedParents.has(a.id));
     const selected=[];
     // Give each pilot landmark a turn before businesses whose names mention it.
     for(const preferred of PILOTS[area].preferred_names){

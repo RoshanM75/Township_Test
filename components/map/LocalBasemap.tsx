@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
+import {cityTileBase,loadCityMapView,cityViewportStatus,type CityMapView} from '@/lib/city-map';
 import type { DetailFeature, MapAppearance, MapProperties, TerrainDetail } from '@/lib/map-detail';
 import { featureDescription, infrastructureColour, labelColour, mapColors as C, pathColour, polygonColour, roadColour, roadWidth } from '@/lib/map-detail';
 import { PILOTS, isPilot, type PilotId } from '@/lib/pilots';
@@ -127,7 +128,9 @@ class DetailCanvas extends L.Layer {
         const lineFeatures=this.visible.filter(f=>!f.polygon&&!f.point);
         if(this.detailOptions.showTerrain&&zoom>=13.5)for(const f of lineFeatures.filter(f=>f.props.kind==='contour'))stroke(f,C.contour,f.props.major?.85:.6,[],high?.6:.42);
         for(const f of lineFeatures.filter(f=>f.props.kind==='watercourse'))stroke(f,C.waterEdge,f.props.waterway==='river'?Math.max(2,roadWidth({kind:'street',roadClass:'local'},zoom)*.75):Math.max(1,roadWidth({kind:'street',roadClass:'service'},zoom)*.4));
-        const streets=lineFeatures.filter(f=>f.props.kind==='street'&&(zoom>=15||f.props.roadClass!=='service')&&(zoom>=12.5||f.props.road==='major'));
+        const cityOverview=this.area==='kuala-lumpur'&&zoom<11.5;
+        const streets=lineFeatures.filter(f=>f.props.kind==='street'&&(zoom>=15||f.props.roadClass!=='service')&&
+            (cityOverview?['arterial','primary'].includes(f.props.roadClass??''):zoom>=12.5||f.props.road==='major'));
         const rails=lineFeatures.filter(f=>f.props.kind==='rail');
         // Separate bridge decks from surface roads, and never turn an
         // underground alignment into a visible surface carriageway.
@@ -135,7 +138,7 @@ class DetailCanvas extends L.Layer {
             const ways=streets.filter(f=>(f.props.structure??'surface')===structure);
             if(structure==='tunnel')for(const f of ways)stroke(f,C.underground,Math.max(1,roadWidth(f.props,zoom)*.45),[4,4],.45);
             else{
-                for(const f of ways)stroke(f,f.props.road==='major'?C.majorEdge:C.roadEdge,roadWidth(f.props,zoom)+(structure==='bridge'?2.4:1.5));
+                if(!cityOverview)for(const f of ways)stroke(f,f.props.road==='major'?C.majorEdge:C.roadEdge,roadWidth(f.props,zoom)+(structure==='bridge'?2.4:1.5));
                 for(const f of ways)stroke(f,roadColour(f.props),roadWidth(f.props,zoom));
             }
             for(const f of rails.filter(f=>(f.props.structure??'surface')===structure)){
@@ -150,7 +153,7 @@ class DetailCanvas extends L.Layer {
             const dash=f.props.structure==='tunnel'||f.props.restricted?[1.5,3.5]:f.props.pathType==='steps'?[1.5,2.3]:f.props.pathType==='crossing'?[3,2]:f.props.covered?[]:[3.5,2.8];
             stroke(f,pathColour(f.props),width,dash,f.props.restricted?.5:.9);
         }
-        if(zoom>=17)for(const f of lineFeatures.filter(f=>f.props.kind==='boundary'))stroke(f,C.boundary,.8,[2,2],.8);
+        for(const f of lineFeatures.filter(f=>f.props.kind==='boundary'&&(f.props.cityBoundary||zoom>=17)))stroke(f,f.props.cityBoundary?'#8b283f':C.boundary,f.props.cityBoundary?2.1:.8,[3,2],.8);
         const {solar,shadeAt}=this.detailOptions;
         if(solar&&shadeAt&&zoom>=15.5){
             const bounds=map.getBounds();
@@ -211,9 +214,9 @@ class DetailCanvas extends L.Layer {
             for(const [i,l] of lines.entries()){const dy=(i-(lines.length-1)/2)*fontSize*1.18;ctx.strokeText(l,0,dy);ctx.fillText(l,0,dy);}
             ctx.restore();this.labels.push({bounds,props:p});
         };
-        const places=this.visible.filter(f=>f.props.kind==='label'&&zoom>=(f.props.minZoom??17)).sort((a,b)=>(a.props.priority??9)-(b.props.priority??9));
+        const places=this.visible.filter(f=>f.props.kind==='label'&&zoom>=(this.area==='kuala-lumpur'&&f.props.labelKind==='district'?9.5:f.props.minZoom??17)).sort((a,b)=>(a.props.priority??9)-(b.props.priority??9));
         const place=(f:Prepared)=>{const p=f.props,[x,y]=screen(f.paths[0][0]);const strong=(p.priority??9)<4;
-            drawText(p,x,y,(p.labelKind==='district'?14:strong?12.1:10.7)*labelScale,0,labelColour(p),strong,['health','food','shop','station','stop','facility'].includes(p.labelKind??''));};
+            drawText(p,x,y,(p.labelKind==='district'?(cityOverview?10.8:14):strong?12.1:10.7)*labelScale,0,labelColour(p),strong,['health','food','shop','station','stop','facility'].includes(p.labelKind??''));};
         // Major destinations and transit labels, then street names, then the
         // progressively detailed small shops/building names at close zoom.
         places.filter(f=>(f.props.priority??9)<4).forEach(place);
@@ -260,20 +263,30 @@ class DetailCanvas extends L.Layer {
 }
 
 const mapCache=new Map<string,DetailFeature[]>();
-export default function LocalBasemap({url,appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt}:Options&{url:string}){
+export default function LocalBasemap({url,appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt,onCityViewport,onCityMapStatus}:Options&{url:string;onCityViewport?: (bounds:[number,number,number,number],zoom:number)=>void;onCityMapStatus?:(status:string)=>void}){
     const map=useMap();
+    const [cityView,setCityView]=useState<CityMapView>();
+    const [cityFailed,setCityFailed]=useState(false);
     const [source,setSource]=useState<{url:string;features:DetailFeature[];failed:boolean}|null>(null);
     const options=useMemo(()=>({appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt}),[appearance,theme,mapLevel,showPedestrianDetails,showTerrain,terrain,labelScale,language,highContrast,inspect,solar,shadeAt]);
     const area=useMemo(()=>{const id=url.match(/\/map-area\/([^/]+)\.geojson$/)?.[1];return isPilot(id)?id:undefined;},[url]);
     useEffect(()=>{
-        if(mapCache.has(url))return;
+        if(area==='kuala-lumpur'||mapCache.has(url))return;
         const controller=new AbortController();let active=true;
         fetch(url,{signal:controller.signal}).then(response=>{if(!response.ok)throw Error('Map source unavailable');return response.json();}).then(data=>{
             if(!Array.isArray(data.features))throw Error('Invalid map data');mapCache.set(url,data.features);if(active)setSource({url,features:data.features,failed:false});
         }).catch(()=>{if(active)setSource({url,features:[],failed:true});});
         return()=>{active=false;controller.abort();};
-    },[url]);
-    const loadedFeatures=mapCache.get(url)??(source?.url===url&&!source.failed?source.features:null);
+    },[url,area]);
+    useEffect(()=>{
+        if(area!=='kuala-lumpur')return;
+        let active=true,sequence=0,previous='';
+        const update=()=>{const id=++sequence,b=map.getBounds(),bounds:[number,number,number,number]=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()];onCityViewport?.(bounds,map.getZoom());if(appearance==='street')return;void loadCityMapView(cityTileBase(url),bounds,map.getZoom()).then(view=>{
+            if(!active||id!==sequence)return;if(previous!==view.key){previous=view.key;setCityView(view);}setCityFailed(false);
+        }).catch(()=>{if(active&&id===sequence)setCityFailed(true);});};
+        map.on('moveend resize',update);update();return()=>{active=false;map.off('moveend resize',update);};
+    },[area,appearance,url,map,onCityViewport]);
+    const loadedFeatures=area==='kuala-lumpur'?cityView?.features??null:mapCache.get(url)??(source?.url===url&&!source.failed?source.features:null);
     const prepared=useMemo(()=>loadedFeatures?prepare(loadedFeatures):null,[loadedFeatures]);
     // Keep the prepared geometry when only display options change.
     const layer=useMemo(()=>prepared?new DetailCanvas(prepared,area,options):null,[prepared,area]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -286,5 +299,8 @@ export default function LocalBasemap({url,appearance,theme,mapLevel,showPedestri
         const attribution='<a href="https://open-meteo.com/en/docs/elevation-api" title="Copernicus DEM / Open-Meteo — CC BY 4.0">Copernicus DEM / Open-Meteo</a>';
         control?.addAttribution(attribution);return()=>{control?.removeAttribution(attribution);};
     },[map,terrain,showTerrain,appearance]);
+    const status=area==='kuala-lumpur'&&appearance==='detailed'?cityViewportStatus(cityView,cityFailed,language):'';
+    useEffect(()=>{onCityMapStatus?.(status);},[onCityMapStatus,status]);
+    if(area==='kuala-lumpur')return appearance==='street'?null:<div data-city-tiles={cityView?.tiles} data-city-detail={cityView?.detailed}>{!onCityMapStatus&&status&&<p className="tg-city-map-status" role="status">{status}</p>}</div>;
     return source?.url===url&&source.failed?<div className="tg-map-loading" role="status">{residentText(language,'Detailed map unavailable; street map shown.')}</div>:null;
 }

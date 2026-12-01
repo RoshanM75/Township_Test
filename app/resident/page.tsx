@@ -10,6 +10,8 @@ import {
     AlertTriangle, Phone, MessageCircle, Copy, Volume2, Compass, Bookmark, Route as RouteIcon, ClipboardList, UserRound, SlidersHorizontal, LockKeyhole,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { cityWeatherCell } from '@/lib/comfort';
+import { fetchPublicJSON } from '@/lib/public-json';
 import { loadGraph as fetchGraph, loadHazards, loadReports, submitReport, loadWalkingData, loadWeather, loadWeatherWarnings, loadPilotContext, loadCommunityRoutes } from '@/lib/api';
 import { IS_PAGES_PREVIEW, sitePath } from '@/lib/site';
 import type { MaintenanceDefect } from '@/lib/types';
@@ -45,7 +47,7 @@ import { observationFields } from '@/lib/verification-fields';
 import ComfortBreakdown from '@/components/walking/ComfortBreakdown';
 import type { EnvironmentLayer } from '@/lib/environment';
 import {
-    buildGraph, nearestEdge, slotForHour,
+    buildGraph, nearestEdge, reachableNodes, slotForHour,
     type Mode, type TimeSlot, type PathNode, type PathEdge,
     type HazardReport, type HazardKind, type RouteResult,
 } from '@/lib/routing';
@@ -299,7 +301,10 @@ function ResidentPageContent() {
 
     const [shadeData, setShadeData] = useState<ShadeDataset>();
     const shadeModel = useMemo(() => shadeData && solarModel(shadeData), [shadeData]);
-    const [weather, setWeather] = useState<WalkingWeather | null>(null);
+    const [areaWeather,setWeather] = useState<WalkingWeather | null>(null);
+    const [cityWeather,setCityWeather]=useState<{key:string;forecast:WalkingWeather}>();
+    const cell=area==='kuala-lumpur'?cityWeatherCell(userCoords).join(','):'';
+    const weather=area==='kuala-lumpur'?(cityWeather?.key===cell?cityWeather.forecast:null):areaWeather;
     const [warningFeed, setWarningFeed] = useState<WeatherWarnings | null>(null);
     const [chosenMode, setChosenMode] = useState<Mode | null>(initialWalk.mode);
     const [errands,setErrands]=useState<ErrandRequest|null>(()=>initialReplan ? errandRequestFromRoute(initialReplan.route) : readErrands(searchParams.get('errands')));
@@ -437,6 +442,7 @@ function ResidentPageContent() {
     useEffect(() => {
         let cancelled = false;
         async function refreshWeather() {
+            if(area==='kuala-lumpur')return;
             const forecast = await loadWeather(area);
             if (!cancelled) setWeather(forecast);
         }
@@ -525,10 +531,7 @@ function ResidentPageContent() {
 
     useEffect(() => {
         const controller = new AbortController();
-        fetch(sitePath(`/map-area/${area}-shade.json`), { signal: controller.signal }).then(response => {
-            if (!response.ok) throw new Error('Shade model unavailable');
-            return response.json() as Promise<ShadeDataset>;
-        }).then(data => { if (!controller.signal.aborted) setShadeData(data); }).catch(() => { /* The map keeps its mapped and checked conditions. */ });
+        fetchPublicJSON<ShadeDataset>(sitePath(`/map-area/${area}-shade.json`), { signal: controller.signal },area==='kuala-lumpur').then(data => { if (!controller.signal.aborted) setShadeData(data); }).catch(() => { /* The map keeps its mapped and checked conditions. */ });
         return () => controller.abort();
     }, [area]);
 
@@ -545,6 +548,13 @@ function ResidentPageContent() {
         const timer = window.setInterval(refresh, 30000);
         return () => { cancelled = true; window.clearInterval(timer); };
     }, [area, communityId, communityVersion, shortcutId]);
+
+    useEffect(()=>{
+        if(area!=='kuala-lumpur'||!cell)return;
+        let active=true;const point=cell.split(',').map(Number) as [number,number];
+        const refresh=async()=>{const forecast=await loadWeather(area,point);if(active)setCityWeather({key:cell,forecast});};
+        void refresh();const timer=window.setInterval(refresh,15*60*1000);return()=>{active=false;window.clearInterval(timer);};
+    },[area,cell]);
 
     /* ---------- Routing ---------- */
     const planningTime = departure ?? planningNow;
@@ -570,8 +580,15 @@ function ResidentPageContent() {
     const destination = places.find(a => a.id === destId || a.external_id === destId) ?? (exactDestination ? null : places.find(a=>a.id===pilotData?.featured_ids[0])??places[0]) ?? null;
     const currentDest = destination ? { id: destination.external_id || destination.id, name: residentPlaceName(destination), coords: [destination.lat, destination.lng] as [number, number] } : {id:'',name:exactDestination||'Choose a mapped place',coords:configuration.centre};
     const entrances = walkingData?.assets.filter(a => a.kind === 'entrance' && a.parent_id === destination?.id && a.edge_id !== null) ?? [];
-    const connectedPlaces = useMemo(() => new Set(walkingData?.assets.flatMap(asset =>
-        asset.edge_id !== null ? [asset.parent_id ?? asset.id] : []) ?? []), [walkingData]);
+    const connectedPlaces = useMemo(() => {
+        const assets=walkingData?.assets??[];
+        if(area!=='kuala-lumpur')return new Set(assets.flatMap(a=>a.edge_id!==null?[a.parent_id??a.id]:[]));
+        const selected=startAssetId?assets.find(a=>a.id===startAssetId)?.edge_id:nearestEdge(graph,...userCoords)?.edge_id;
+        const edge=selected!=null?graph.edges.get(selected):undefined;
+        if(!edge)return new Set<string>();
+        const nodes=reachableNodes(graph,[edge.from_node,edge.to_node]);
+        return new Set(assets.flatMap(a=>{const path=a.edge_id!==null?graph.edges.get(a.edge_id):undefined;return path&&nodes.has(path.from_node)&&nodes.has(path.to_node)?[a.parent_id??a.id]:[];}));
+    },[walkingData,area,graph,userCoords,startAssetId]);
     const forecast = forecastAt(weather, planningTime);
     const tripNeeds = useMemo(() => budgetOverride === null ? needs : { ...needs, budget_min: budgetOverride }, [needs, budgetOverride]);
     const toolRequest = useMemo(() => ({ origin: userCoords, profile, needs: tripNeeds, departure_at: planningTime, start_asset_id: startAssetId }), [userCoords, profile, tripNeeds, planningTime,startAssetId]);
@@ -602,8 +619,8 @@ function ResidentPageContent() {
         : destination ? { type: 'journey', input: { ...toolRequest, destination, entrance_id: entranceId || undefined }, feels_like: forecast?.feels_like_c, suggestBudget: true } : null;
     const journeySearch = usePlannerResult<JourneyPlan>(planningSnapshot, journeyCommand);
     const plan=journeySearch.result;
-    const matchingPlaces = useMemo(() => searchResidentPlaces(places, placeQuery.trim().split(',')[0], pilotData?.featured_ids ?? [], connectedPlaces),
-        [places, placeQuery, pilotData, connectedPlaces]);
+    const matchingPlaces = useMemo(() => searchResidentPlaces(places, placeQuery.trim().split(',')[0], pilotData?.featured_ids ?? [], connectedPlaces,area==='kuala-lumpur'?userCoords:undefined),
+        [places, placeQuery, pilotData, connectedPlaces,area,userCoords]);
     const searchResults = useMemo(()=>matchingPlaces.slice(0,8),[matchingPlaces]);
     useEffect(()=>{
         if(searchOpen&&searchIndex>=0){
@@ -611,7 +628,7 @@ function ResidentPageContent() {
             if(option)document.getElementById('place-option-'+option.id)?.scrollIntoView({block:'nearest'});
         }
     },[searchOpen,searchIndex,searchResults]);
-    const suggestedPlaces = (pilotData?.featured_ids ?? []).flatMap(id => places.find(place => place.id === id) ?? []).slice(0, 3);
+    const suggestedPlaces = useMemo(()=>(area==='kuala-lumpur'?searchResidentPlaces(places.filter(p=>(p.kind==='destination'||p.kind==='transit')&&connectedPlaces.has(p.id)),'',[],connectedPlaces,userCoords).slice(0,3):(pilotData?.featured_ids ?? []).flatMap(id => places.find(place => place.id === id) ?? []).slice(0, 3)),[area,places,connectedPlaces,pilotData,userCoords]);
     const pinCentre = mapFocus ?? (view === 'walk' ? livePoint ?? walkSession?.pack.origin : undefined) ?? userCoords;
     const transitCentre = pilotData?.neighbourhoods?.find(item => item.coordinates === mapFocus)?.coordinates ?? userCoords;
     const mapAssets = useMemo(() => {
@@ -1367,7 +1384,7 @@ function ResidentPageContent() {
                                 {searchResults.map((place,index) => <li key={place.id} role="presentation">
                                     <button type="button" role="option" id={'place-option-'+place.id} aria-selected={index===searchIndex} tabIndex={-1}
                                         onPointerDown={event=>{if(event.pointerType==='mouse')event.preventDefault();}} onClick={() => selectSearchResult(place)}>
-                                        <span className="tg-search-result-icon"><MapPin size={18} aria-hidden /></span><span className="tg-search-result-name">{residentPlaceName(place)}</span><ArrowUpRight size={16} aria-hidden/>
+                                        <span className="tg-search-result-icon"><MapPin size={18} aria-hidden /></span><span className="tg-search-result-name">{residentPlaceName(place)}{area==='kuala-lumpur'&&<small className="tg-city-search-note">{t(connectedPlaces.has(place.id)?'Same mapped network · access checks needed':'Check the walking connection from your start')}</small>}</span><ArrowUpRight size={16} aria-hidden/>
                                     </button>
                                 </li>)}
                             </ul>
@@ -1423,6 +1440,7 @@ function ResidentPageContent() {
                     focusLocation={mapFocus}
                     neighbourhoods={view !== 'walk' && !pickingHazard ? pilotData?.neighbourhoods : undefined}
                     onNeighbourhoodChange={setMapFocus}
+                    onNeighbourhoodStart={view==='walk'?undefined:id=>{const point=startPoints.find(p=>p.id===id);if(point){chooseStart(point);setView('plan');setStep('where');}}}
                     fitLabel={t(activeRoute?'Whole route':'Recenter')}
                     onNearby={walkingData && !pickingHazard ? () => setShowNearby(true) : undefined}
                     liveLocation={livePoint ?? undefined}
@@ -1476,7 +1494,7 @@ function ResidentPageContent() {
                             {nearbyWeatherWarning&&<button type="button" className="tg-readiness-pill" data-review="true" onClick={()=>setShowWeather(true)}><AlertTriangle size={16} aria-hidden/>{t('Weather warning')}</button>}
                         </div>
                     </> : noRoute ? panelMinimized && <div className="tg-route-status" role="status">
-                        <p>{failureMessage}</p>
+                        <p>{failureMessage}</p>{area==='kuala-lumpur'&&routeIssue?.kind==='connection'&&<p>{t('Some KL neighbourhoods have separate mapped footpath networks. Choose a nearer starting point or a destination on the same mapped network.')}</p>}
                         {failureAction&&<button type="button" className="tg-text-action" onClick={failureAction.run}>{failureAction.label}</button>}
                     </div> : <div className="tg-loading-row" role="status"><span className="tg-loader" aria-hidden/>{t(loadingDb?'Loading footpaths…':'Finding walking routes…')}</div>)}
                     {!choosingRoute&&nearbyWeatherWarning&&<button type="button" className="tg-readiness-pill" data-review="true" onClick={()=>setShowWeather(true)}><AlertTriangle size={16} aria-hidden/>{t('Weather warning')}<ChevronRight size={15} aria-hidden/></button>}
@@ -1536,7 +1554,7 @@ function ResidentPageContent() {
                             </div>
                             {noRoute && <div className="tg-note tg-warnbox tg-failure-card" role="status">
                                 <div className="tg-failure-heading"><AlertTriangle size={23} aria-hidden/><h3>{t('No matching route')}</h3></div>
-                                <p>{failureMessage}</p>
+                                <p>{failureMessage}</p>{area==='kuala-lumpur'&&routeIssue?.kind==='connection'&&<p>{t('Some KL neighbourhoods have separate mapped footpath networks. Choose a nearer starting point or a destination on the same mapped network.')}</p>}
                                 {plan?.reasons.slice(1).map(reason=><p key={reason}>{reason}</p>)}
                                 {failureAction&&<button type="button" className="tg-btn" onClick={failureAction.run}>{failureAction.label}<ChevronRight size={16} aria-hidden/></button>}
                             </div>}
@@ -1734,7 +1752,7 @@ function ResidentPageContent() {
                     onLastPosition={livePoint?()=>{setUserCoords(livePoint);setStartAssetId(undefined);setUsingGPS(true);setGeoMsg('Using your last recorded GPS fix. Refresh your location if you have moved since then.');}:undefined}/>
             </Sheet>}
             {showWeather&&<Sheet title={t('Forecast')} language={language} onClose={()=>setShowWeather(false)}>
-                <div className="tg-stack"><WeatherStrip weather={weather} now={planningNow}/><WeatherWarningList feed={warningFeed} now={planningNow}/></div>
+                <div className="tg-stack">{area==='kuala-lumpur'&&<p className="tg-small">Regional forecast near your planning start (approximately 2 km cell).</p>}<WeatherStrip weather={weather} now={planningNow}/><WeatherWarningList feed={warningFeed} now={planningNow}/></div>
             </Sheet>}
 
             {showNearby && walkingData && <Sheet title={t('Nearby facilities')} onClose={() => setShowNearby(false)} language={language}>

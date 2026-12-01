@@ -3,7 +3,8 @@ import { enrichWorldEdges } from '../lib/pedestrian-world.ts';
 import { withMappedDetails } from '../lib/pilot-walking-details.ts';
 import { presetStartPoints } from '../lib/start-points.ts';
 import { PILOTS } from '../lib/pilots.ts';
-import { insidePack,packFeatureBounds,boundsIntersect,neighbourhoodDestinations } from '../lib/neighbourhood-pack.ts';
+import { insidePack,packFeatureBounds,neighbourhoodDestinations } from '../lib/neighbourhood-pack.ts';
+import { SpatialGrid,geometryBounds } from '../lib/spatial-grid.ts';
 import { metres,projectPoint } from '../lib/walking-geometry.ts';
 
 export function neighbourhoodBounds(area,centre,radiusM=1250){
@@ -13,6 +14,9 @@ export function neighbourhoodBounds(area,centre,radiusM=1250){
 }
 
 export function packDefinitions(area,context){
+    if(area==='kuala-lumpur')return (context.neighbourhoods??[]).map(n=>({id:'kl-city-'+n.id,area,name:'KL · '+n.name,
+        bounds:neighbourhoodBounds(area,n.coordinates,1650),centre:n.coordinates,
+        origin:n.start?{label:n.name+' walking start',coordinates:n.start.coordinates}:null,connected_to_core:n.connected_to_core}));
     const whole={id:area==='pasar-seni'?'central-kl':area,area,name:PILOTS[area].name,bounds:PILOTS[area].bounds,centre:context.origin.coordinates,origin:context.origin};
     const items=[whole];
     if(area==='pasar-seni'){
@@ -24,13 +28,24 @@ export function packDefinitions(area,context){
     return items;
 }
 
+const preparedPacks=new WeakMap();
+function preparePacks(bundle,world,basemap,gaps){
+    let value=preparedPacks.get(bundle);if(value)return value;
+    const {edges,walking}=withMappedDetails(enrichWorldEdges(bundle.graph.edges,world,bundle.graph.source.dataset_id),bundle.walking,bundle.context);
+    const indexed=new SpatialGrid(.0125),featureIndex=new SpatialGrid(.0125),gapIndex=new SpatialGrid(.0125);
+    for(const edge of edges)indexed.add(edge,geometryBounds(edge.geometry));
+    for(const feature of basemap.features){const bounds=packFeatureBounds(feature);if(bounds)featureIndex.add(feature,bounds);}
+    for(const feature of gaps.features){const bounds=packFeatureBounds(feature);if(bounds)gapIndex.add(feature,bounds);}
+    value={edges,walking,indexed,featureIndex,gapIndex,original:presetStartPoints(bundle.context,walking.assets,buildGraph(bundle.graph.nodes,edges))};
+    preparedPacks.set(bundle,value);return value;
+}
 /** Clip graph by complete real edges. No artificial connections or truncated
  * entrance anchors are created at the boundary. The full area's small solar
  * geometry is retained so tall buildings outside the clip can still cast shade. */
 export function buildNeighbourhoodPack(definition,bundle,world,basemap,shade,gaps){
     const {bounds,area}=definition;
-    const {edges:sourceEdges,walking:sourceWalking}=withMappedDetails(enrichWorldEdges(bundle.graph.edges,world,bundle.graph.source.dataset_id),bundle.walking,bundle.context);
-    const edges=sourceEdges.filter(e=>e.pedestrian_access===true&&e.kind!=='street'&&!e.world?.restricted&&e.geometry.every(([x,y])=>insidePack([y,x],bounds)));
+    const prepared=preparePacks(bundle,world,basemap,gaps),sourceWalking=prepared.walking;
+    const edges=prepared.indexed.query(bounds).sort((a,b)=>a.id-b.id).filter(e=>e.pedestrian_access===true&&e.kind!=='street'&&!e.world?.restricted&&e.geometry.every(([x,y])=>insidePack([y,x],bounds)));
     const nodeIds=new Set(edges.flatMap(e=>[e.from_node,e.to_node]));
     const nodes=bundle.graph.nodes.filter(n=>nodeIds.has(n.id)&&insidePack([n.lat,n.lng],bounds));
     const keptNodes=new Set(nodes.map(n=>n.id)),complete=edges.filter(e=>keptNodes.has(e.from_node)&&keptNodes.has(e.to_node));
@@ -39,8 +54,7 @@ export function buildNeighbourhoodPack(definition,bundle,world,basemap,shade,gap
     const local=sourceWalking.assets.filter(a=>insidePack([a.lat,a.lng],bounds)&&(a.edge_id===null||keptEdges.has(a.edge_id)));
     const parentIds=new Set(local.map(a=>a.id));
     const assets=local.filter(a=>a.parent_id===null||parentIds.has(a.parent_id));
-    const graph=buildGraph(nodes,complete),sourceGraph=buildGraph(bundle.graph.nodes,sourceEdges);
-    const original=presetStartPoints(bundle.context,sourceWalking.assets,sourceGraph);
+    const graph=buildGraph(nodes,complete),original=prepared.original;
     const starts=[];
     const add=start=>{
         if(!start||!insidePack(start.coordinates,bounds)||starts.some(s=>s.id===start.id||metres([s.coordinates[1],s.coordinates[0]],[start.coordinates[1],start.coordinates[0]])<4))return;
@@ -64,10 +78,10 @@ export function buildNeighbourhoodPack(definition,bundle,world,basemap,shade,gap
         add({id:`entry-${a.id}`,label:a.name,coordinates:[a.lat,a.lng],asset_id:a.id});
     }
     const sources=[...new Map([...(bundle.context.sources??[]).map(s=>({id:s.id,name:s.name,url:s.url,license:s.license,records:s.records,data_at:s.data_at??undefined,note:s.note})),...world.sources].map(s=>[s.id,s])).values()];
-    const features=basemap.features.filter(f=>{const b=packFeatureBounds(f);return b&&boundsIntersect(bounds,b);});
+    const features=prepared.featureIndex.query(bounds);
     const buildings=features.filter(f=>f.properties.kind==='building');
     const places=neighbourhoodDestinations(assets);
-    const gapCount=gaps.features.filter(f=>{const b=packFeatureBounds(f);return b&&boundsIntersect(bounds,b);}).length;
+    const gapCount=prepared.gapIndex.query(bounds).length;
     const localShade=features.filter(f=>f.properties.kind==='vegetation'&&f.properties.solarEligible).length;
     const info={id:definition.id,area,name:definition.name,bounds,network_date:bundle.graph.source.snapshot_at??null,dataset_id:bundle.graph.source.dataset_id,
         counts:{paths:complete.length,network_m:Math.round(complete.reduce((n,e)=>n+e.length_m,0)),places:places.length,features:features.length,buildings:buildings.length,

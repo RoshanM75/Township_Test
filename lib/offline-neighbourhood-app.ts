@@ -27,7 +27,7 @@ let profile=deviceSettings();
 let language:ResidentLanguage='en';let theme=normaliseMapTheme(null);
 try{const prefs=JSON.parse(localStorage.getItem('townshipgo:prefs')??'{}');language=prefs.language==='ms'?'ms':'en';theme=normaliseMapTheme(prefs.mapTheme);}catch{/* use defaults */}
 el<HTMLSelectElement>('map-theme').value=theme;
-const requested=new URLSearchParams(location.search).get('area');if(requested&&['pasar-seni','um-campus','elmina'].includes(requested))filter.value=requested;
+const requested=new URLSearchParams(location.search).get('area');if(requested&&['kuala-lumpur','pasar-seni','um-campus','elmina'].includes(requested))filter.value=requested;
 function inform(text:string){message.textContent=text;message.hidden=!text;}
 function connectionStatus(){status.textContent=navigator.onLine?'Map downloads':'Offline mode';if(!busy)renderCatalogue();}
 window.addEventListener('online',connectionStatus);window.addEventListener('offline',connectionStatus);connectionStatus();

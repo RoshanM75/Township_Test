@@ -52,7 +52,7 @@ export function presetStartPoints(context: PilotContext, assets: WalkingAsset[],
         if (entrance.parent_id === null || !transit.has(entrance.parent_id) || entrance.kind !== 'entrance'
             || entrance.properties.connection_model !== 'mapped_entrance' || entrance.edge_id === null || entrance.edge_fraction === null) return [];
         const edge = graph.edges.get(entrance.edge_id);
-        if (!edge || !visited.has(edge.from_node) || !visited.has(edge.to_node)) return [];
+        if (!edge || context.area_id!=='kuala-lumpur'&&(!visited.has(edge.from_node) || !visited.has(edge.to_node))) return [];
         const coordinates: [number, number] = [entrance.lat,entrance.lng];
         return pointInPilot(coordinates, context.area_id) && (entrance.connection_distance_m??Infinity)<=100
             ? [{ id: entrance.id, label: entrance.name, coordinates,asset_id:entrance.id }] : [];

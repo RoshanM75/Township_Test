@@ -9,6 +9,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { LOCAL_DATABASE_URL } from '../lib/server/postgres.ts';
 import { pilotFixture } from './helpers/pilot-fixture.mjs';
+import { createPilotSnapshot } from '../scripts/pilot-snapshot.mjs';
 import { seedPilotArea } from '../scripts/seed-pilot-area.mjs';
 
 dotenv.config({ path: '.env.local', quiet: true });
@@ -293,6 +294,25 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             const unchanged=(await request('/api/walking-data?area=elmina')).body;
             assert.deepEqual(unchanged.verifications,before.verifications);
             assert.equal((await request('/api/graph?area=pasar-seni')).body.source.dataset_id,bundle.context.dataset_id);
+        });
+        await t.test('the new city area uses its own graph, operator targets and verification IDs',async()=>{
+            const {graph,osm,bundle:old}=pilotFixture();
+            const mapped=createPilotSnapshot(graph,osm,{sources:old.context.sources},'2026-11-18T01:00:00Z','kuala-lumpur');
+            mapped.graph.nodes=mapped.graph.nodes.map(n=>({...n,id:n.id+200_000_000_000_000}));
+            mapped.graph.edges=mapped.graph.edges.map(e=>({...e,from_node:e.from_node+200_000_000_000_000,to_node:e.to_node+200_000_000_000_000}));
+            await seedPilotArea(fixture,mapped);await seedPilotArea(fixture,mapped);
+            const city=(await request('/api/graph?area=kuala-lumpur')).body;
+            assert.equal(city.source.area_id,'kuala-lumpur');assert.equal(city.edges.length,mapped.graph.edges.length);
+            const data=(await request('/api/walking-data?area=kuala-lumpur')).body;assert.equal(data.area_id,'kuala-lumpur');
+            assert.equal((await request('/api/weather?area=kuala-lumpur&cell=3.1425,101.6955')).status,400);
+            assert.equal((await request('/api/weather?area=pasar-seni&cell=3.14,101.70')).status,400);
+            assert.ok(!(await request('/api/graph?area=pasar-seni')).body.edges.some(e=>e.id===city.edges[0].id));
+            const response=await review('/api/operator/targets?area=kuala-lumpur',{target_type:'edge',target_id:String(city.edges[0].id),team:'City test team',reference:'City test asset register'},'PUT');
+            assert.equal(response.status,200,JSON.stringify(response.body));
+            const targets=await review('/api/operator/targets?area=kuala-lumpur&q='+city.edges[0].id,undefined,'GET');
+            assert.equal(targets.status,200);
+            assert.equal(targets.body.total,1);
+            assert.equal(targets.body.targets[0].responsibility.team,'City test team');
         });
         await t.test('an asset report uses its own location and can be dismissed without recording a repair', async () => {
             const place = (await request('/api/walking-data?area=pasar-seni')).body.assets.find(asset => asset.kind === 'entrance');

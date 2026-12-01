@@ -19,8 +19,9 @@ import { withPersonalUpdates } from '../lib/walk-library.ts';
 import { pilotFromParams } from '../lib/pilots.ts';
 
 const fixture=pilotFixture();
-test('central KL is the default; old shared bridge links retain Elmina',()=>{
-    assert.equal(pilotFromParams(new URLSearchParams()),'pasar-seni');
+test('city KL is the default; previous pilot and bridge links remain available',()=>{
+    assert.equal(pilotFromParams(new URLSearchParams()),'kuala-lumpur');
+    assert.equal(pilotFromParams(new URLSearchParams('area=pasar-seni')),'pasar-seni');
     assert.equal(pilotFromParams(new URLSearchParams('area=elmina')),'elmina');
     assert.equal(pilotFromParams(new URLSearchParams('destId=elmina_rainbow_bridge')),'elmina');
 });

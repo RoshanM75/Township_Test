@@ -10,7 +10,7 @@ export interface TerrainDetail {
     sample_spacing_m:number; contour_interval_m:number; min_m:number; max_m:number; sample_count:number;
 }
 export interface MapProperties {
-    kind:string; name?:string; mapName?:string; osmRef?:string;
+    kind:string; cityBoundary?:boolean; name?:string; mapName?:string; osmRef?:string;
     use?:string; height?:number; base?:number; heightSource?:string; baseSource?:string;
     part?:boolean; volume?:boolean; levels?:number; roofShape?:string;
     road?:string; roadClass?:string; pathType?:string; structure?:string; restricted?:boolean; covered?:boolean;

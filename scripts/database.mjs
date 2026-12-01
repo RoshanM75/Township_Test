@@ -85,7 +85,7 @@ try {
     if (command === 'setup' || command === 'seed') await seed();
     if(command==='setup'||command==='seed'){
       await seedWalkingData(getPool(), source);
-      for (const area of ['pasar-seni', 'um-campus']) {
+      for (const area of ['pasar-seni', 'um-campus', 'kuala-lumpur']) {
         const bundle = await loadPagesPilot(resolve(root, `data/${area}/bundle.json`), area);
         if (bundle) await seedPilotArea(getPool(), bundle);
         else console.log(`${PILOTS[area].short_name} source bundle is not present.`);

@@ -1,3 +1,4 @@
+import { fetchPublicJSON } from './public-json.ts';
 import type { PathNode, PathEdge, HazardReport, HazardKind } from './routing';
 import type { ShadeChange, ShadeResult } from './shade-corrections';
 import type { MaintenanceDefect } from './types';
@@ -6,7 +7,7 @@ import type { WalkingData } from './walking';
 import type { CommunityDraft, CommunityRoute, RoutePoint } from './community-routes';
 import { IS_PAGES_PREVIEW, dataPath, sitePath } from './site.ts';
 import { enrichWorldEdges, type PedestrianWorld } from './pedestrian-world.ts';
-import { weatherUrl, parseWeather, unavailableWeather, type WalkingWeather } from './comfort.ts';
+import { weatherUrl, cityWeatherCell, validCityWeatherCell, parseWeather, unavailableWeather, type WalkingWeather } from './comfort.ts';
 import { DEFAULT_ORIGIN } from './precinct.ts';
 import { PILOTS,type PilotId,type PilotContext } from './pilots.ts';
 import { parseWeatherWarnings, unavailableWarnings, warningUrl, type WeatherWarnings } from './weather-warnings.ts';
@@ -35,6 +36,7 @@ async function request<T>(url: string, options?: RequestInit,area?:PilotId): Pro
     if (IS_PAGES_PREVIEW && options?.method && options.method !== 'GET') {
         throw new Error('Shared updates are unavailable in the public preview. Nothing was submitted.');
     }
+    if(IS_PAGES_PREVIEW&&area==='kuala-lumpur'&&!options?.method&&['/api/graph','/api/walking-data','/api/pilot-context'].includes(url))return fetchPublicJSON<T>(dataPath(url,area),{cache:'no-store',...options},true);
     const response = await fetch(dataPath(url,area), { cache: 'no-store', ...options });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'The request failed. Please try again.');
@@ -44,9 +46,7 @@ async function request<T>(url: string, options?: RequestInit,area?:PilotId): Pro
 const worldCache=new Map<PilotId,Promise<PedestrianWorld|null>>();
 export function loadPedestrianWorld(area:PilotId){
     const current=worldCache.get(area);if(current)return current;
-    const pending=fetch(sitePath(`/map-area/${area}-world.json`),{signal:AbortSignal.timeout(5000)}).then(async response=>{
-        if(!response.ok)throw Error('Pedestrian model unavailable');
-        const world=await response.json() as PedestrianWorld;
+    const pending=fetchPublicJSON<PedestrianWorld>(sitePath(`/map-area/${area}-world.json`),{signal:AbortSignal.timeout(area==='kuala-lumpur'?20000:5000)},area==='kuala-lumpur').then(world=>{
         if(world.version!==1||world.area!==area||!world.ways||!world.sources||!world.geometry)throw Error('Invalid pedestrian model');
         return world;
     }).catch(()=>{worldCache.delete(area);return null;});
@@ -95,10 +95,12 @@ export const reviewCommunityRoute = (area: PilotId, id: string, key: string, bod
     request<{ route: CommunityRoute }>(`/api/community-routes/${encodeURIComponent(id)}/review`,
         { method: 'POST', headers: reviewerHeaders(key), body: JSON.stringify(body) }, area);
 
-export async function loadWeather(area?:PilotId): Promise<WalkingWeather> {
+export async function loadWeather(area?:PilotId,origin?:[number,number]): Promise<WalkingWeather> {
     const now = new Date().toISOString();
     try {
-        const response = await fetch(IS_PAGES_PREVIEW ? weatherUrl(area?PILOTS[area].centre:DEFAULT_ORIGIN) : dataPath('/api/weather',area), { signal: AbortSignal.timeout(6000) });
+        const position=area==='kuala-lumpur'&&origin?(validCityWeatherCell(origin)?origin:cityWeatherCell(origin)):area?PILOTS[area].centre:DEFAULT_ORIGIN;
+        const cell=area==='kuala-lumpur'&&origin?`?cell=${position.join(',')}`:'';
+        const response = await fetch(IS_PAGES_PREVIEW ? weatherUrl(position) : dataPath('/api/weather'+cell,area), { signal: AbortSignal.timeout(6000) });
         if (!response.ok) throw new Error('Weather unavailable');
         const value = await response.json();
         return IS_PAGES_PREVIEW ? parseWeather(value, now) : value as WalkingWeather;

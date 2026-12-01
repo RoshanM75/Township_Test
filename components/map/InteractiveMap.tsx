@@ -22,7 +22,7 @@ import type { MapLevel } from '@/lib/pedestrian-world';
 import type { MapTheme } from '@/lib/map-themes';
 import type { MapAppearance, TerrainDetail } from '@/lib/map-detail';
 import { useMapTerrain } from './useMapTerrain';
-import { isPilot } from '@/lib/pilots';
+import { isPilot, PILOTS } from '@/lib/pilots';
 
 interface RouteItem {
     id: string;
@@ -80,6 +80,9 @@ export interface InteractiveMapProps {
     informationLayer?: EnvironmentLayer | 'routes';
     showLayerControls?: boolean;
     localBasemap?: string;
+    cityOverviewRequest?:number;
+    onCityViewport?: (bounds:[number,number,number,number],zoom:number)=>void;
+    onCityMapStatus?: (status:string)=>void;
     mapAppearance?: MapAppearance;
     mapTheme?: MapTheme;
     showLandmarkModels?:boolean;
@@ -200,6 +203,8 @@ function MapBehavior({
     fitLabel,
     maxZoom,
     language,
+    cityOverviewRequest,
+    cityRoute,
 }: {
     points: [number, number][];
     focus: [number, number] | null;
@@ -207,10 +212,13 @@ function MapBehavior({
     brand: string;
     fitLabel: string;
     maxZoom: number;
+    cityOverviewRequest?:number;
+    cityRoute?:boolean;
     language: ResidentLanguage;
 }) {
     const map = useMap();
     const deferredCamera = useRef<(() => void) | null>(null);
+    const recentRouteFit=useRef<{until:number;apply:()=>void}|null>(null);
 
     const fit = useCallback(
         (animate: boolean) => {
@@ -246,14 +254,21 @@ function MapBehavior({
             }
         };
         applyCamera();
-        return () => { if (deferredCamera.current === applyCamera) deferredCamera.current = null; };
+        if(cityRoute&&!focus)recentRouteFit.current={until:performance.now()+1800,apply:()=>fit(false)};
+        return () => { if (deferredCamera.current === applyCamera) deferredCamera.current = null;recentRouteFit.current=null; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fit, focusKey]);
+    }, [fit, focusKey,cityRoute]);
+
+    useEffect(()=>{if(!cityOverviewRequest)return;recentRouteFit.current=null;const [s,w,n,e]=PILOTS['kuala-lumpur'].bounds;map.fitBounds([[s,w],[n,e]],{padding:[24,24],animate:!reduceMotion});},[cityOverviewRequest,map,reduceMotion]);
 
     // The panels around the map can change size, so keep Leaflet in sync
     useEffect(() => {
         const el = map.getContainer();
         let active = true;
+        let refitTimer:ReturnType<typeof setTimeout>|undefined;
+        const cancelRefit=()=>{recentRouteFit.current=null;};
+        el.addEventListener('pointerdown',cancelRefit);
+        el.addEventListener('wheel',cancelRefit,{passive:true});
         // Saved/Profile hide the map. Updating Leaflet at zero size can move
         // its camera off the displayed area, and queued observers must not
         // touch a removed map when a pilot tab is replaced.
@@ -261,10 +276,12 @@ function MapBehavior({
             if (active && el.isConnected && el.clientWidth && el.clientHeight) {
                 map.invalidateSize({ animate: false });
                 deferredCamera.current?.();
+                const pending=recentRouteFit.current;
+                if(pending&&performance.now()<pending.until){clearTimeout(refitTimer);refitTimer=setTimeout(()=>{if(active&&recentRouteFit.current===pending)pending.apply();},150);}
             }
         });
         ro.observe(el);
-        return () => { active = false; ro.disconnect(); };
+        return () => { active = false; ro.disconnect();clearTimeout(refitTimer);el.removeEventListener('pointerdown',cancelRefit);el.removeEventListener('wheel',cancelRefit); };
     }, [map]);
 
     useEffect(()=>{
@@ -359,7 +376,7 @@ export default function InteractiveMap({
     informationLayer,
     conditionSegments, routeShade, describeAsset, onShadeReport, solar, shadeAt,
     showLayerControls = true,
-    localBasemap, mapAppearance = 'detailed', mapTheme='classic', showTerrain = true, terrainDetail, mapLevel='all',showPedestrianDetails=true,
+    localBasemap, onCityViewport,onCityMapStatus,cityOverviewRequest, mapAppearance = 'detailed', mapTheme='classic', showTerrain = true, terrainDetail, mapLevel='all',showPedestrianDetails=true,
     onInformationLayerChange,
     focusLocation,
     liveLocation,
@@ -476,7 +493,7 @@ export default function InteractiveMap({
                 preferCanvas={Boolean(localBasemap)}
             >
                 {localBasemap && <Pane name="pilot-basemap" style={{ zIndex: mapAppearance==='street'?190:240 }}><LocalBasemap url={localBasemap} appearance={mapAppearance} theme={mapTheme} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} showTerrain={showTerrain} terrain={terrain}
-                    labelScale={labelScale} language={language} highContrast={highContrast} inspect={!onLocationSelect&&!overview} solar={layer==='shade'?solar:undefined} shadeAt={shadeAt}/></Pane>}
+                    onCityViewport={onCityViewport} onCityMapStatus={onCityMapStatus} labelScale={labelScale} language={language} highContrast={highContrast} inspect={!onLocationSelect&&!overview} solar={layer==='shade'?solar:undefined} shadeAt={shadeAt}/></Pane>}
                 <TileLayer
                     key={largeTiles ? 'large-labels' : 'regular-labels'}
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
@@ -511,6 +528,8 @@ export default function InteractiveMap({
                 </Marker>)}
 
                 <MapBehavior
+                    cityOverviewRequest={baseArea==='kuala-lumpur'?cityOverviewRequest:undefined}
+                    cityRoute={baseArea==='kuala-lumpur'&&Boolean(activeRoute)}
                     points={fitPoints}
                     focus={focus}
                     reduceMotion={reduceMotion}

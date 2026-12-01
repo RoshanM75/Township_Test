@@ -18,6 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 # Fixed pilot extents, with a narrow buffer so the centre's relief is not clipped.
 BOUNDS = {
+    "kuala-lumpur": (3.0333979, 101.615139, 3.2445538, 101.7584948),
     "pasar-seni": (3.116, 101.665, 3.162, 101.720),
     "um-campus": (3.109, 101.634, 3.136, 101.671),
     "elmina": (3.16, 101.49, 3.20, 101.53),
@@ -28,11 +29,12 @@ ENDPOINT = "https://api.open-meteo.com/v1/elevation"
 
 def fetch(area, start_count):
     south, west, north, east = BOUNDS[area]
+    step = .005 if area == "kuala-lumpur" else STEP
     # Align the bounds to the sampling grid. Include at least one cell of margin.
-    s, w = math.floor(south / STEP) - 1, math.floor(west / STEP) - 1
-    n, e = math.ceil(north / STEP) + 1, math.ceil(east / STEP) + 1
+    s, w = math.floor(south / step) - 1, math.floor(west / step) - 1
+    n, e = math.ceil(north / step) + 1, math.ceil(east / step) + 1
     width, height = e - w + 1, n - s + 1
-    points = [(round(y * STEP, 7), round(x * STEP, 7))
+    points = [(round(y * step, 7), round(x * step, 7))
               for y in range(n, s - 1, -1) for x in range(w, e + 1)]
     elevations = []
     for i in range(0, len(points), 100):
@@ -60,8 +62,8 @@ def fetch(area, start_count):
         "license_url": "https://creativecommons.org/licenses/by/4.0/",
         "source_resolution_m": 90,
         "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "bounds": [round(w * STEP, 7), round(s * STEP, 7), round(e * STEP, 7), round(n * STEP, 7)],
-        "step_degrees": STEP,
+        "bounds": [round(w * step, 7), round(s * step, 7), round(e * step, 7), round(n * step, 7)],
+        "step_degrees": step,
         "width": width,
         "height": height,
         "row_order": "north-to-south, west-to-east",

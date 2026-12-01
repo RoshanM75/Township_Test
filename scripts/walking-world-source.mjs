@@ -10,6 +10,7 @@ import { applySurvey } from './pedestrian-external.mjs';
 import { buildLandmarkModels } from './landmark-models.mjs';
 
 export const extracts = {
+    'kuala-lumpur': ['data/kuala-lumpur/source/city-osm.json.gz'],
     'pasar-seni': ['data/pasar-seni/source/pasar-seni-osm.json.gz', 'data/pasar-seni/source/map-context.json.gz'],
     'um-campus': ['data/um-campus/source/um-campus-osm.json.gz', 'data/um-campus/source/map-context.json.gz'],
     elmina: ['precinct.json', 'data/elmina/source/elmina-map-osm.json.gz'],
@@ -31,18 +32,18 @@ export async function loadWalkingWorld(area, suppliedSurvey = undefined) {
     for (const source of sources) {
         const map = await readMapSource(source);
         dataDate??=map?.osm3s?.timestamp_osm_base?.slice(0,10)??null;
-        for (const element of map?.elements ?? []) elements.set(`${element.type}:${element.id}`, {...element,sourceArchive:source,sourceDate:map.osm3s?.timestamp_osm_base?.slice(0,10)});
+        for (const element of map?.elements ?? []) elements.set(`${element.type}:${element.id}`, {...element,sourceArchive:element.sourceArchive??source,sourceDate:element.sourceDate??(area==='kuala-lumpur'?undefined:map.osm3s?.timestamp_osm_base?.slice(0,10))});
     }
     const additionalPolygons = [];
     const additionalStreets = [];
-    if (area === 'pasar-seni') {
+    if (area === 'pasar-seni'||area==='kuala-lumpur') {
         const extension = await readMapSource('data/pasar-seni/source/expanded-map-osm.json.gz');
         const streets = await readMapSource('data/pasar-seni/source/expanded-map-streets.geojson.gz');
-        for (const element of extension?.elements ?? []) {
+        for (const element of area==='pasar-seni'?extension?.elements??[]:[]) {
             const key = `${element.type}:${element.id}`;
             if (!elements.has(key)) elements.set(key, {...element,sourceArchive:'data/pasar-seni/source/expanded-map-osm.json.gz'});
         }
-        additionalStreets.push(...streets?.features ?? []);
+        if(area==='pasar-seni')additionalStreets.push(...streets?.features ?? []);
         const buildings = await readMapSource('data/pasar-seni/source/bukit-bintang-buildings.geojson.gz');
         for (const feature of buildings?.features ?? []) {
             const [type, id] = feature.id.split('/');
@@ -67,6 +68,7 @@ export async function loadWalkingWorld(area, suppliedSurvey = undefined) {
         }
     }
     const features = buildCartography([...elements.values()], additionalPolygons, additionalStreets);
+    if(area==='kuala-lumpur'){const boundary=await readMapSource('data/kuala-lumpur/source/boundary.geojson');for(const f of boundary?.features??[])for(const ring of f.geometry.coordinates)features.push({type:'Feature',geometry:{type:'LineString',coordinates:ring},properties:{kind:'boundary',cityBoundary:true,osmRef:'relation/2939672',name:'W.P. Kuala Lumpur boundary',mapName:'W.P. Kuala Lumpur boundary',source:'OpenStreetMap'}});}
     const imported = applyExternal(features, area, await readExternal(area));
     const survey=suppliedSurvey??await readMapSource(`data/${area}/source/pedestrian-survey.geojson`);
     if(survey)imported.push(applySurvey(features,area,survey));

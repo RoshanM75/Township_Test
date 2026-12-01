@@ -52,7 +52,7 @@ export function boundsIntersect(a:NeighbourhoodBounds,b:NeighbourhoodBounds){ret
 export function isNeighbourhoodEntry(value:unknown):value is NeighbourhoodEntry {
     if(!value||typeof value!=='object')return false;
     const e=value as NeighbourhoodEntry;
-    return typeof e.id==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e.id)&&['pasar-seni','um-campus','elmina'].includes(e.area)
+    return typeof e.id==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e.id)&&['kuala-lumpur','pasar-seni','um-campus','elmina'].includes(e.area)
         &&typeof e.name==='string'&&typeof e.dataset_id==='string'&&e.dataset_id.length>0
         &&Array.isArray(e.bounds)&&e.bounds.length===4&&e.bounds.every(Number.isFinite)&&e.bounds[0]<e.bounds[2]&&e.bounds[1]<e.bounds[3]
         &&typeof e.sha256==='string'&&/^[a-f0-9]{64}$/.test(e.sha256)&&e.file===`${e.id}-${e.sha256.slice(0,16)}.json`

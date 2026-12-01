@@ -166,3 +166,7 @@ docker compose exec -T db pg_dump -U township -d township > .local/backups/towns
 ```
 
 The `.local` directory is ignored by Git. Store backups separately when you need durable retention. Restore a dump into a separate empty database, rather than overwriting a database with reports you want to keep.
+
+### Kuala Lumpur citywide pilot
+
+The municipal city dataset adds 27 neighbourhood starts and a unified, indexed walking graph while retaining Central KL, UM and Elmina. See the [city coverage, routing and source documentation](docs/kuala-lumpur-city.md).

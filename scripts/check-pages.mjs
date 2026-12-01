@@ -34,8 +34,10 @@ assert.ok(metadata.areas.includes(metadata.default_area),'The default area needs
 const klReady=metadata.areas.includes('pasar-seni');
 assert.equal(metadata.pilot_status['pasar-seni'],klReady?'available':'awaiting-source-data');
 const umReady=metadata.areas.includes('um-campus');
+const cityReady=metadata.areas.includes('kuala-lumpur');
+assert.equal(metadata.pilot_status['kuala-lumpur'],cityReady?'available':'awaiting-source-data');
 assert.equal(metadata.pilot_status['um-campus'],umReady?'available':'awaiting-source-data');
-assert.equal(metadata.default_area,klReady?'pasar-seni':umReady?'um-campus':'elmina');
+assert.equal(metadata.default_area,cityReady?'kuala-lumpur':klReady?'pasar-seni':umReady?'um-campus':'elmina');
 if(!klReady){
     const home=await readFile(new URL('index.html',out),'utf8');
     assert.ok(home.includes('Central KL pilot · data pending'),'The public site must explain the pending KL source.');
@@ -73,6 +75,15 @@ for(const area of metadata.areas){
         `Missing detailed base streets near ${neighbourhood.name}.`);
     }
     if (area === 'um-campus') assert.ok(mapArea.features.some(feature => feature.properties.kind === 'building'), 'UM needs mapped 3D building footprints.');
+    if(area==='kuala-lumpur'){
+        const dir=new URL('map-area/kuala-lumpur-tiles/',out),manifest=JSON.parse(await readFile(new URL('manifest.json',dir),'utf8'));
+        assert.equal(manifest.version,1);assert.ok(manifest.tiles.length>100);
+        for(const t of [...manifest.tiles,manifest.overview]){const file=await readFile(new URL(t.file+'.gz',dir));assert.equal(file.length,t.transfer_bytes);assert.ok(t.file==='overview.json'||t.transfer_bytes<2*1024*1024,'Oversized local city tile');}
+        assert.ok(mapArea.features.some(f=>f.properties.cityBoundary));
+        for(const name of ['graph','walking-data','context'])await access(new URL(`pilot/${area}/${name}.json.gz`,out));
+        for(const name of ['boundary','coverage'])await access(new URL(`map-area/${area}-${name}.geojson`,out));
+        assert.ok(context.neighbourhoods.length>=25&&context.neighbourhoods.every(n=>n.start));
+    }
     const areaGraph=await read('graph');areaCounts.push(`${area}: ${areaGraph.edges.length} pedestrian segments`);
     if(area!=='elmina'){
         validatePilotSnapshot({area_id:area,graph:areaGraph,walking:await read('walking-data'),hazards:await read('hazards'),reports:await read('reports'),context});

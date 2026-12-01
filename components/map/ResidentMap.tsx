@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Layers, Map as MapIcon, MapPin } from 'lucide-react';
+import { SpatialGrid,geometryBounds,type GeoBounds } from '@/lib/spatial-grid';
+import type { PathEdge } from '@/lib/routing';
 import { sitePath } from '@/lib/site';
 import { loadPedestrianWorld } from '@/lib/api';
 import { worldLevels, type MapLevel, type PedestrianWorld } from '@/lib/pedestrian-world';
@@ -22,11 +24,18 @@ export type MapMode = '2d' | '3d';
 
 export default function ResidentMap({
     area, mapMode, onMapModeChange, mapTheme:preferredTheme,onMapThemeChange,showLandmarkModels:preferredLandmarks,onLandmarkModelsChange, informationLayer = 'routes', onInformationLayerChange,
-    neighbourhoods, onNeighbourhoodChange, onNearby, language = 'en', ...mapProps
+    neighbourhoods, onNeighbourhoodChange, onNeighbourhoodStart, onNearby, language = 'en', ...mapProps
 }: InteractiveMapProps & { area: PilotId; mapMode?: MapMode; onMapModeChange?: (mode: MapMode) => void; onMapThemeChange?: (theme:MapTheme)=>void; onLandmarkModelsChange?:(show:boolean)=>void;
-    neighbourhoods?: PilotNeighbourhood[]; onNeighbourhoodChange?: (point?: [number, number]) => void; onNearby?: () => void }) {
+    neighbourhoods?: PilotNeighbourhood[]; onNeighbourhoodChange?: (point?: [number, number]) => void;onNeighbourhoodStart?:(id:string)=>void; onNearby?: () => void }) {
     const t = (label: ResidentLabel) => residentText(language, label);
     const menu = useRef<HTMLDetailsElement>(null);
+    // Treat a city overview as a camera request for the current trip, not a
+    // permanent mode that can override the next selected journey.
+    const planKey=[area,mapProps.startCoords?.join(','),mapProps.endCoords?.join(','),mapProps.activeRouteId].join('|');
+    const cameraKey=planKey+'|'+(mapProps.focusLocation?.join(',')??'');
+    const [overviewRequest,setOverviewRequest]=useState<{key:string;sequence:number}|null>(null);
+    const cityOverview=overviewRequest?.key===cameraKey?overviewRequest.sequence:0;
+    const [cityStatus,setCityStatus]=useState('');
     const [localMode, setLocalMode] = useState<MapMode>('3d');
     const [failed, setFailed] = useState(false);
     const [appearance,setAppearance]=useState<MapAppearance>('detailed');
@@ -52,9 +61,13 @@ export default function ResidentMap({
         return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',escape);};
     },[]);
     const { edges, records, at } = mapProps.environment ?? {};
-    const segments = useMemo(() => informationLayer !== 'routes' && edges && records && at
-        ? environmentSegments(edges, records, at, informationLayer, mapProps.solar) : [],
-    [informationLayer, edges, records, at, mapProps.solar]);
+    const [viewport,setViewport]=useState<{bounds:GeoBounds;zoom:number}>();
+    const onCityViewport=useCallback((bounds:GeoBounds,zoom:number)=>setViewport(previous=>previous&&previous.zoom===zoom&&previous.bounds.every((v,i)=>Math.abs(v-bounds[i])<.00005)?previous:{bounds,zoom}),[]);
+    const edgeIndex=useMemo(()=>{if(area!=='kuala-lumpur'||!edges)return null;const grid=new SpatialGrid<PathEdge>(.01);for(const e of edges)grid.add(e,geometryBounds(e.geometry));return grid;},[area,edges]);
+    const displayEdges=useMemo(()=>area==='kuala-lumpur'?(viewport&&viewport.zoom>=14?edgeIndex?.query(viewport.bounds)??[]:[]):edges,[area,edges,viewport,edgeIndex]);
+    const segments = useMemo(() => informationLayer !== 'routes' && displayEdges && records && at
+        ? environmentSegments(displayEdges, records, at, informationLayer, mapProps.solar) : [],
+    [informationLayer, displayEdges, records, at, mapProps.solar]);
     const coverage = environmentCoverage(segments);
     const neighbourhood = neighbourhoods?.find(item => item.coordinates === mapProps.focusLocation);
 
@@ -67,9 +80,9 @@ export default function ResidentMap({
     return (
         <div data-map-mode={mode} data-map-theme={mode==='2d'&&appearance==='street'?'classic':theme} className="resident-map absolute inset-0" aria-label={t('Walking map')}>
             {mode === '2d'
-                ? <Map2D key={area} {...mapProps} language={language} informationLayer={informationLayer} showLayerControls={false} conditionSegments={segments}
+                ? <Map2D key={area} {...mapProps} onCityViewport={onCityViewport} onCityMapStatus={setCityStatus} cityOverviewRequest={area==='kuala-lumpur'?cityOverview:0} language={language} informationLayer={informationLayer} showLayerControls={false} conditionSegments={segments}
                     localBasemap={sitePath(`/map-area/${area}.geojson`)} mapAppearance={appearance} mapTheme={theme} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} showTerrain={terrainVisible&&appearance==='detailed'} terrainDetail={terrain} />
-                : <Map3D key={area} {...mapProps} language={language} area={area} segments={segments} informationLayer={informationLayer} onUnavailable={fallback} terrainDetail={terrain} showTerrain={terrainVisible} showTerrainMesh={showTerrainMesh} mapTheme={theme} showLandmarkModels={landmarks} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} />}
+                : <Map3D key={area} {...mapProps} onCityViewport={onCityViewport} onCityMapStatus={setCityStatus} cityOverviewRequest={area==='kuala-lumpur'?cityOverview:0} language={language} area={area} segments={segments} informationLayer={informationLayer} onUnavailable={fallback} terrainDetail={terrain} showTerrain={terrainVisible} showTerrainMesh={showTerrainMesh} mapTheme={theme} showLandmarkModels={landmarks} mapLevel={mapLevel} showPedestrianDetails={showPedestrianDetails} />}
             <div className="tg-map-controls">
                 <div className="tg-map-mode-switch" role="group" aria-label={t('Map view')}>
                     <button type="button" aria-pressed={mode==='2d'} onClick={()=>changeMode('2d')} title={t('2D map')}><MapIcon size={16} aria-hidden/>2D</button>
@@ -119,9 +132,10 @@ export default function ResidentMap({
                                     <option value={id} key={id}>{t(label)}</option>)}
                             </select>
                         </label>}
+                        {area==='kuala-lumpur'&&<button type="button" className="tg-map-choice" onClick={()=>{onNeighbourhoodChange?.(undefined);setOverviewRequest(previous=>({key:onNeighbourhoodChange?planKey+'|':cameraKey,sequence:(previous?.sequence??0)+1}));if(menu.current)menu.current.open=false;}}>{t('View all Kuala Lumpur')}</button>}
                         {!!neighbourhoods?.length && <label>{t('Map neighbourhood')}
                             <select value={neighbourhood?.id ?? ''} onChange={event => {
-                                onNeighbourhoodChange?.(neighbourhoods.find(item => item.id === event.target.value)?.coordinates);
+                                setOverviewRequest(null);onNeighbourhoodChange?.(neighbourhoods.find(item => item.id === event.target.value)?.coordinates);
                                 if (menu.current) menu.current.open = false;
                             }}>
                                 <option value="">{t('Map neighbourhoods')}</option>
@@ -143,6 +157,7 @@ export default function ResidentMap({
                             <summary>{t('Data sources and survey gaps')}</summary>
                             {world?<>
                                 <p><strong>{Object.values(world.geometry).reduce((n,v)=>n+v,0).toLocaleString()} · {t('Pedestrian details')}</strong></p>
+                                {area==='kuala-lumpur'&&<p>City data is compiled from dated archives. Footpath continuity and building footprints vary by neighbourhood. Zoom in for local detail.</p>}
                                 <p>{world.shade.buildings} {t('source-qualified shade shapes')} · {world.shade.crowns} {t('canopy shapes')}</p>
                                 {!world.shade.crowns&&<p>{t('Canopy height data not loaded.')}</p>}
                                 <p>{Object.values(world.gaps).reduce((n,v)=>n+v,0).toLocaleString()} {t('mapped features to check')}</p>
@@ -155,19 +170,21 @@ export default function ResidentMap({
                     </div>
                 </details>
                 {onNearby && <button type="button" className="tg-map-choice tg-map-nearby" aria-label={t('Nearby')} onClick={onNearby}><MapPin size={18} aria-hidden /><span>{t('Nearby')}</span></button>}
+                {area==='kuala-lumpur'&&neighbourhood?.start&&onNeighbourhoodStart&&<button type="button" className="tg-map-choice" onClick={()=>{setOverviewRequest(null);onNeighbourhoodStart(neighbourhood.id);}}>{t('Start near')} {neighbourhood.name}</button>}
+                {area==='kuala-lumpur'&&cityStatus&&<p role="status" className="tg-map-status tg-city-coverage-note">{cityStatus}</p>}
                 {neighbourhood && !neighbourhood.connected_to_core && <p role="status" className="tg-map-status">
-                    {neighbourhood.start ? 'Local walks available. The connection to Pasar Seni needs mapping.'
+                    {neighbourhood.start ? area==='kuala-lumpur'?t('Local mapped walks; connection to the city core is incomplete.'):'Local walks available. The connection to Pasar Seni needs mapping.'
                         : 'Places and streets are mapped here. Walking connections need more detail.'}
                 </p>}
                 {mapLevel!=='all'&&(mode==='3d'||appearance==='detailed')&&<p className="tg-map-status tg-level-status" role="status">{mapLevel.startsWith('floor:')?`${t('Mapped floor')} ${mapLevel.slice(6)}`:t(mapLevel==='above'?'Elevated paths':mapLevel==='below'?'Underground paths':mapLevel==='ground'?'Surface and ground':'Unspecified indoor level')} · <button type="button" onClick={()=>setLevelChoice({area,level:'all'})}>{t('All levels')}</button></p>}
                 {failed && <p role="status" className="tg-map-status">{t('3D is unavailable on this device.')}</p>}
                 {informationLayer === 'shade' && at && <p role="status" className="tg-map-status">{malaysiaTimeLabel(at, language)} MYT</p>}
                 {informationLayer !== 'routes' && informationLayer !== 'shade' && <p role="status" className="tg-map-status">
-                    {informationLayer === 'paths' ? `${coverage.total} mapped paths`
+                    {area==='kuala-lumpur'&&(!viewport||viewport.zoom<14)?t('Zoom in to see walking conditions.'):informationLayer === 'paths' ? `${coverage.total} mapped paths${area==='kuala-lumpur'?' in view':''}`
                         : `${coverage.known} of ${coverage.total} paths with data${coverage.modelled ? ` · ${coverage.modelled} estimated` : ''} · dashed gray means unknown`}
                 </p>}
             </div>
-            {!!world?.sources.some(source=>source.id!=='osm')&&<div className="tg-map-source-credits">{world.sources.filter(source=>source.id!=='osm').map(source=><a href={source.url} key={source.id} target="_blank" rel="noreferrer">{source.name} · {source.license}</a>)}</div>}
+            {area!=='kuala-lumpur'&&!!world?.sources.some(source=>source.id!=='osm')&&<div className="tg-map-source-credits">{world.sources.filter(source=>source.id!=='osm').map(source=><a href={source.url} key={source.id} target="_blank" rel="noreferrer">{source.name} · {source.license}</a>)}</div>}
             <div className="tg-map-keys">
                 {informationLayer === 'shade' && <div className="tg-map-roof-key tg-map-shade-key">
                     <span><i data-shade="sun" aria-hidden />{t('Estimated direct sun')}</span>
