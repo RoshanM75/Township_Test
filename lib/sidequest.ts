@@ -15,6 +15,7 @@ import type { SolarModel } from './solar-shade.ts';
 export interface SidequestFilters {
     activity:QuestActivity;
     minutes:number;
+    maxDistanceM:number; // 0 = no separate limit; otherwise total mapped walk distance
     cuisine:string;
     diet:'any'|QuestDiet;
     spending:QuestSpend;
@@ -28,12 +29,13 @@ export interface SidequestFilters {
     dwell:number;
     second:'none'|QuestActivity;
 }
-export const DEFAULT_QUEST:SidequestFilters={activity:'surprise',minutes:15,cuisine:'',diet:'any',spending:'any',openOnly:false,setting:'any',
+export const DEFAULT_QUEST:SidequestFilters={activity:'surprise',minutes:15,maxDistanceM:0,cuisine:'',diet:'any',spending:'any',openOnly:false,setting:'any',
     prefer:'balanced',discovery:'mix',minimumRating:0,includeBuildingApproaches:false,returnToStart:false,dwell:10,second:'none'};
 const oneOf=<T extends string>(v:unknown,values:readonly T[],fallback:T):T=>values.includes(v as T)?v as T:fallback;
 export function normaliseQuest(value:unknown):SidequestFilters{
     const f=value&&typeof value==='object'?value as Partial<SidequestFilters>:{};
     return {activity:oneOf(f.activity,QUEST_ACTIVITIES,'surprise'),minutes:[5,10,15,20,30,45,60,90].includes(f.minutes??0)?f.minutes!:15,
+        maxDistanceM:[0,250,500,1000,2000,3000,5000].includes(f.maxDistanceM??-1)?f.maxDistanceM!:0,
         cuisine:typeof f.cuisine==='string'&&f.cuisine.length<=80?f.cuisine.toLowerCase().trim():'',diet:oneOf(f.diet,['any',...QUEST_DIETS],'any'),
         spending:oneOf(f.spending,['any','free','10','25','50'],'any'),openOnly:f.openOnly===true,setting:oneOf(f.setting,['any','indoor','outdoor'],'any'),
         prefer:oneOf(f.prefer,['balanced','shelter','shade','seating'],'balanced'),discovery:oneOf(f.discovery,['mix','new','local'],'mix'),
@@ -72,6 +74,7 @@ export interface QuestOption {
     hours:'open'|'unknown';
     why:string[];
     approach_only?:boolean;
+    distance_limit_m?:number;
     indoor?:{building_id:string;point_id:string;result:IndoorResult};
     errands?:ErrandRequest;
 }
@@ -119,8 +122,9 @@ function scoreOption(a:WalkingAsset,r:JourneyRoute,hours:'open'|'unknown',f:Side
         (f.discovery==='new'&&taste?.enabled&&!taste.liked.includes(a.id)&&!taste.dismissed.includes(a.id)?12:0);
     const why=[f.cuisine?'Matches your selected cuisine':'Matches your chosen activity',
         hours==='open'?'Recorded hours cover arrival':'Hours need checking',r.suitability==='green'?'Current required route checks match':'Route conditions need review'];
+    if(f.maxDistanceM)why.push('Within your '+f.maxDistanceM+' m walking limit');
     if(roof>.05)why.push(Math.round(roof*100)+'% mapped roof cover');
-    if(local)why.push('Local recommendation recorded');
+    if(local)why.push(p.discovery_local===true?'Recorded local business':'Local recommendation recorded');
     if(taste?.enabled&&novelty(a,taste)>.25)why.push('Matches preferences saved on this device');
     return {score:Math.max(1,score),why};
 }
@@ -128,12 +132,13 @@ function scoreOption(a:WalkingAsset,r:JourneyRoute,hours:'open'|'unknown',f:Side
 /** A bounded batch; a shuffle consumes precomputed candidates. More batches
  * are explicit and never imply that all 7,000+ city places were checked. */
 export function planSidequest(snapshot:PlanningSnapshot,base:Base,request:QuestRequest,solar?:SolarModel):QuestResult{
-    const f=normaliseQuest(request.filters),input={...base,needs:questNeeds(base.needs,f)},needs=input.needs;
+    const f=normaliseQuest(request.filters),input={...base,needs:questNeeds(base.needs,f),max_distance_m:f.maxDistanceM||undefined},needs=input.needs;
     const rejected=new Set(request.examined??[]),seen=new Set(request.seen??[]);
     const blocked=unavailableAssetIds(snapshot.hazards,needs.step_free||requiresStepFreeProfile(input.profile)),assetsById=new Map(snapshot.walking.assets.map(a=>[a.id,a]));
     const connected=new Set(snapshot.walking.assets.filter(a=>a.edge_id!==null&&a.edge_fraction!==null).map(a=>a.parent_id??a.id));
     const buildings=new Map((request.buildings??[]).map(b=>[b.id,b]));
-    const maxDistance=(needs.speed_mps??PROFILES[input.profile].speed_mps)*needs.budget_min*60+40;
+    const timeDistance=(needs.speed_mps??PROFILES[input.profile].speed_mps)*needs.budget_min*60;
+    const maxDistance=Math.min(timeDistance,f.maxDistanceM||Infinity)+40;
     const distance=(a:WalkingAsset)=>metres([a.lng,a.lat],[input.origin[1],input.origin[0]]);
     const available=(a:WalkingAsset)=>{const facts=assetFacts(a,snapshot.walking,input.departure_at),terms=accessTerms(facts.values,input.departure_at);
         return !blocked.has(a.id)&&facts.values.available!==false&&!['private','permission'].includes(terms.access);};
@@ -143,7 +148,7 @@ export function planSidequest(snapshot:PlanningSnapshot,base:Base,request:QuestR
         if(!a.properties.discovery_indoor_required)return connected.has(a.id);
         const building=buildings.get(String(a.properties.discovery_building??''));
         if(a.properties.discovery_anchor&&building?.joins.length&&!f.returnToStart&&f.second==='none')return true;
-        return f.includeBuildingApproaches&&!needs.verified_only&&!needs.step_free&&!requiresStepFreeProfile(input.profile)&&!f.returnToStart&&f.second==='none'&&!!building?.asset_id&&connected.has(building.asset_id);
+        return f.includeBuildingApproaches&&!f.openOnly&&!needs.verified_only&&!needs.step_free&&!requiresStepFreeProfile(input.profile)&&!f.returnToStart&&f.second==='none'&&!!building?.asset_id&&connected.has(building.asset_id);
     });
     const unchecked=usable.filter(a=>!seen.has(a.id)&&!rejected.has(a.id));
     // Mix nearest candidates with a bounded seeded sample across the local
@@ -162,7 +167,7 @@ export function planSidequest(snapshot:PlanningSnapshot,base:Base,request:QuestR
                 const target=String(a.properties.discovery_anchor),result=planIndoorJourney(snapshot,input,{building,start:'outside',target,dataset_id:snapshot.walking.dataset_id!},solar);
                 if(result.route){route=result.route;indoor={building_id:building.id,point_id:target,result};}
             }
-            if(!route&&f.includeBuildingApproaches&&building?.asset_id&&!needs.verified_only&&!requiresStepFreeProfile(input.profile)&&!needs.step_free){
+            if(!route&&f.includeBuildingApproaches&&!f.openOnly&&building?.asset_id&&!needs.verified_only&&!requiresStepFreeProfile(input.profile)&&!needs.step_free){
                 const parent=assetsById.get(building.asset_id);if(!parent||!available(parent))continue;
                 const plan=planJourney(snapshot.nodes,snapshot.edges,snapshot.walking,{...input,destination:parent},snapshot.hazards,null,modes,solar);
                 route=plan.recommended?plan.routes[plan.recommended]??null:null;routeDestination=parent;approach=true;
@@ -176,7 +181,7 @@ export function planSidequest(snapshot:PlanningSnapshot,base:Base,request:QuestR
                 for(const b of others.slice(0,2)){
                     const e={stops:[{place_id:a.id,dwell_min:f.dwell},{place_id:b.id,dwell_min:5}],return_to_start:f.returnToStart,compare_order:false};
                     const p=planErrands(snapshot.nodes,snapshot.edges,snapshot.walking,input,e,snapshot.hazards,null,solar);
-                    if(p.recommended&&p.routes[p.recommended]){route=p.routes[p.recommended]!;errands=e;next=b;break;}
+                    if(p.recommended&&p.routes[p.recommended]&&(!f.maxDistanceM||p.routes[p.recommended]!.length_m<=f.maxDistanceM+.001)){route=p.routes[p.recommended]!;errands=e;next=b;break;}
                 }
                 if(!next)continue;
             }else{
@@ -188,20 +193,20 @@ export function planSidequest(snapshot:PlanningSnapshot,base:Base,request:QuestR
             const plan=planJourney(snapshot.nodes,snapshot.edges,snapshot.walking,{...input,destination:a},snapshot.hazards,null,modes,solar);
             route=plan.recommended?plan.routes[plan.recommended]??null:null;
         }
-        if(!route||route.suitability==='red'||route.total_min>needs.budget_min+.0001)continue;
+        if(!route||route.suitability==='red'||route.total_min>needs.budget_min+.0001||f.maxDistanceM>0&&route.length_m>f.maxDistanceM+.001)continue;
         const stops=route.errand_stops;
         const hours=stops?.length?(stops.every(s=>s.hours_state==='open')?'open':'unknown'):hoursState(a,route,snapshot);
         if(hours==='closed'||f.openOnly&&hours!=='open')continue;
         const {score,why}=scoreOption(a,route,hours,f,request.taste);
         if(approach)why.push('Only the building approach is routed; indoor connection unknown');
         if(stops?.length)why.push('Includes planned stops'+(f.returnToStart?' and the return':''));
-        options.push({id:a.id,destination:a,route,route_destination:routeDestination,score:approach?score*.55:score,hours,why,...(approach?{approach_only:true}:{}),...(errands?{errands}:{}),...(indoor?{indoor}:{})});
+        options.push({id:a.id,destination:a,route,route_destination:routeDestination,score:approach?score*.55:score,hours,why,...(f.maxDistanceM?{distance_limit_m:f.maxDistanceM}:{}),...(approach?{approach_only:true}:{}),...(errands?{errands}:{}),...(indoor?{indoor}:{})});
     }
     const more=unchecked.length>sampled.length;
     return {options:shuffleEligible(options,request.seed,request.seen),matched:matches.length,checked:sampled.length,examined:[...rejected].slice(-2000),more,
         unknownPrices:all.filter(a=>typeof a.properties.discovery_price_max!=='number'&&a.properties.discovery_free_entry!==true&&a.properties.fee!==false).length,
         unknownRatings:all.filter(a=>Number(a.properties.discovery_review_count)<3||!a.properties.discovery_review_count).length,
-        reason:options.length?'':!all.length?'No mapped places for this activity are close enough for your time budget.':
+        reason:options.length?'':!all.length?'No mapped places for this activity are close enough for your time and distance limits.':
             !matches.length?'No places match all selected filters. Some prices, cuisine, dietary information or ratings may not yet be recorded.':
                 !usable.length?'These places have no usable mapped connection or their indoor approach is incomplete.':
                     !unchecked.length?'You have reached the end of the checked suggestions. Start a fresh shuffle or adjust your filters.':'No matching routes in this batch. Try more candidates or edit your preferences; your required walking conditions are unchanged.'};

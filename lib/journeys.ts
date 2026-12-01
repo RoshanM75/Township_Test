@@ -422,7 +422,7 @@ export function planJourney(nodes: PathNode[], edges: PathEdge[], data: WalkingD
         : input.entrance_id ? 'The selected access point is no longer connected to the walking map.'
         : 'This place has no mapped access point connected to the walking network.'] };
     const routes: JourneyPlan['routes'] = {};
-    let searchLimited = false, closedAtArrival = false;
+    let searchLimited = false, closedAtArrival = false, distanceLimited = false;
     const requestFacts = assetFacts(input.destination, data, input.departure_at);
     if (requestFacts.values.available === false || ['private', 'permission'].includes(String(requestFacts.values.public_access))) {
         return { routes: {}, recommended: null, barriers: [barrierAtAsset(input.destination, 'available', 'Place recorded as unavailable or restricted', data, input.departure_at)], reasons: ['The place is recorded as unavailable or restricted.'] };
@@ -457,6 +457,7 @@ export function planJourney(nodes: PathNode[], edges: PathEdge[], data: WalkingD
             const route = summarise(prepared, found.final, entrance, input, data, ctx, false, unavailable);
             if (mode === 'sheltered' && route.length_m - route.unsheltered_m < 1) continue;
             if (input.needs.verified_only && route.suitability !== 'green') continue;
+            if(input.max_distance_m&&route.length_m>input.max_distance_m+.001){distanceLimited=true;continue;}
             // An entrance's opening window must also cover actual arrival.
             const arrival = assetFacts(entrance, data, route.arrival_at);
             if (!usableAccess(entrance, arrival, input)) continue;
@@ -476,6 +477,7 @@ export function planJourney(nodes: PathNode[], edges: PathEdge[], data: WalkingD
         return score(ra) - score(rb);
     })[0] ?? null;
     if (available.length) return { routes, recommended, reasons: [] };
+    if(distanceLimited)return {routes,recommended,issue:{kind:'distance'},reasons:['No calculated route fits your '+input.max_distance_m+' m walking limit. Choose a nearer place or explicitly change the limit.']};
     if (searchLimited) return { routes, recommended, reasons: ['The route search reached its limit. Try a shorter trip budget or a closer starting point.'] };
     if (closedAtArrival) return { routes, recommended, issue: { kind: 'closed' },
         reasons: ['Your estimated arrival is outside the opening hours of the destination or its entrance.'] };

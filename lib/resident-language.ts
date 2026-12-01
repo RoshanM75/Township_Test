@@ -1,6 +1,7 @@
 export type ResidentLanguage = 'en' | 'ms';
 
 const malay = {
+    'Sidequest walking limit':'Had berjalan Sidequest', 'Review distance limit':'Semak had jarak', 'Remove distance limit':'Buang had jarak',
     'Sidequest':'Sidequest', 'Indoor maps':'Peta dalaman', 'Inside buildings':'Dalam bangunan', 'View indoor map':'Lihat peta dalaman',
     'Find shops and building levels':'Cari kedai dan tingkat bangunan', 'Discover a different nearby place':'Terokai tempat lain berdekatan',
     'Route ends at the building. The shop connection is not confirmed.':'Laluan tamat di bangunan. Sambungan ke kedai belum disahkan.',

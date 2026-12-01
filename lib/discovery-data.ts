@@ -178,7 +178,7 @@ export function questPlaceAllowed(asset:WalkingAsset) {
 
 export function applyDiscoveryData(data:WalkingData,catalogue:DiscoveryCatalogue|null,published:PublishedPlace[]=[]):WalkingData {
     if(!catalogue||catalogue.area!==data.area_id||catalogue.dataset_id!==data.dataset_id)return data;
-    const approved=new Map(published.map(p=>[p.asset_id,p]));
+    const approved=new Map(published.map(p=>[p.asset_id,p])),buildingAssets=new Set(catalogue.buildings.flatMap(b=>b.asset_id?[b.asset_id]:[]));
     return {...data,assets:data.assets.map(asset=>{
         const m=catalogue.places[asset.id],pub=approved.get(asset.id),facts=pub?.facts;
         if(!m&&!pub)return asset;
@@ -190,7 +190,7 @@ export function applyDiscoveryData(data:WalkingData,catalogue:DiscoveryCatalogue
             if(m.brand)p.discovery_brand=m.brand;
             if(m.setting)p.discovery_setting=m.setting;
             if(m.levels?.length)p.discovery_levels=m.levels.join(';');
-            if(m.floor_label)p.discovery_floor_label=m.floor_label;
+            if(m.floor_label||m.levels?.length)p.discovery_floor_label=placeFloorLabel(m);
             if(m.unit)p.discovery_unit=m.unit;
             if(m.building_id)p.discovery_building=m.building_id;
             if(m.building_name)p.discovery_building_name=m.building_name;
@@ -211,10 +211,10 @@ export function applyDiscoveryData(data:WalkingData,catalogue:DiscoveryCatalogue
             if(facts.unit)p.discovery_unit=facts.unit;
             if(facts.floor_label)p.discovery_floor_label=facts.floor_label;
             if(facts.floor_level!==undefined){
-                if(m?.levels?.length!==1||m.levels[0]!==facts.floor_level){delete p.discovery_anchor;p.discovery_indoor_required=true;}
+                if(m?.levels?.length!==1||m.levels[0]!==facts.floor_level){delete p.discovery_anchor;if(!buildingAssets.has(asset.id))p.discovery_indoor_required=true;if(!facts.floor_label)p.discovery_floor_label=floorLabel(facts.floor_level);}
                 p.discovery_levels=String(facts.floor_level);
             }
-            if(facts.indoor!==undefined)p.discovery_setting=facts.indoor?'indoor':'outdoor';
+            if(facts.indoor!==undefined){p.discovery_setting=facts.indoor?'indoor':'outdoor';if(facts.indoor&&!buildingAssets.has(asset.id))p.discovery_indoor_required=true;}
             if(facts.seating!==undefined)p.discovery_seating=facts.seating;
             const dates=Object.values(pub.fact_dates??{}).sort();
             if(dates.length)p.discovery_updated=dates.at(-1)!;

@@ -144,7 +144,7 @@ export interface JourneyRoute extends RouteResult {
 }
 
 export type RouteIssue =
-    | { kind: 'start' | 'connection' | 'entrance' | 'closed' | 'needs' }
+    | { kind: 'start' | 'connection' | 'entrance' | 'closed' | 'needs' | 'distance' }
     | { kind: 'budget'; estimated_min: number; suggested_min: number };
 
 export interface JourneyPlan {
@@ -165,6 +165,8 @@ export interface PlanningInput {
     start_edge_ids?: number[];
     /** Internal floor-connected planner only; never supplied by a public route link. */
     indoor_exact?: boolean;
+    /** Optional total mapped distance for a selected Sidequest, in metres. */
+    max_distance_m?: number;
     initial_without_rest_min?: number;
     weather?: WalkingWeather|null;
     profile: Profile;

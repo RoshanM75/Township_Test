@@ -154,6 +154,7 @@
 .tg-quest-dialog .tg-dialog-heading{position:static;flex:none}
 .tg-quest-dialog .tg-sheet-handle{flex:none}
 .tg-sidequest{display:flex;flex-direction:column;min-height:0;flex:1;gap:0!important}
+.tg-quest-scroll>*{flex-shrink:0}
 .tg-quest-scroll{overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:0;scrollbar-width:thin;padding:.1rem .08rem .85rem;scroll-padding-top:.5rem}
 .tg-quest-footer{flex:none;border-top:1px solid var(--line);padding:.72rem .05rem max(.85rem,env(safe-area-inset-bottom));background:var(--surface)}
 .tg-quest-footer>.tg-btn{width:100%}

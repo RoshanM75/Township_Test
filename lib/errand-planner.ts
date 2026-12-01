@@ -118,6 +118,7 @@ export function planErrands(nodes: PathNode[], edges: PathEdge[], data: WalkingD
         const sum = (field: 'length_m'|'walk_min'|'rest_min'|'sun_exposed_min'|'uncovered_m'|'unsheltered_m'|'dark_m'|'crossings'|'unverified_crossings'|'verified_rest_stops') =>
             legs.reduce((total, leg) => total + leg[field], 0);
         const length = sum('length_m');
+        if(input.max_distance_m&&length>input.max_distance_m+.001){reason='No calculated outing fits your '+input.max_distance_m+' m total walking limit.';continue;}
         const evidence = [...new Map(legs.flatMap(leg => leg.evidence).map(item => [item.edge_id,item])).values()]
             .map(row => ({ ...row, missing:[...new Set(legs.flatMap(leg => leg.evidence.filter(item => item.edge_id === row.edge_id).flatMap(item => item.missing)))] }));
         const unchecked = evidence.filter(row => row.missing.length > 0).length;

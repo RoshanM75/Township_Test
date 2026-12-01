@@ -19,7 +19,8 @@ export function walkingSearchBounds(command:SearchCommand):GeoBounds{
     // The model never reduces travel time below distance / profile speed.
     // Include 200 m for entrance approach, GPS snap and numeric error; a square
     // is conservative (contains the entire attainable distance circle).
-    const radius=needs.budget_min*60*speed+200;
+    const distanceLimit=command.type==='sidequest'&&command.quest?normaliseQuest(command.quest.filters).maxDistanceM:input.max_distance_m??0;
+    const radius=Math.min(needs.budget_min*60*speed,distanceLimit||Infinity)+200;
     const [lat,lng]=input.origin,dy=radius/110000,dx=radius/(110000*Math.cos(lat*Math.PI/180));
     return [lat-dy,lng-dx,lat+dy,lng+dx];
 }

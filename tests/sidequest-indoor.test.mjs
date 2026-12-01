@@ -55,6 +55,8 @@ test('every offered Sidequest has a feasible mapped walk, no closed/private/indo
     const next=planSidequest(s,base,{...request,seed:7,seen:q.options.map(o=>o.id),examined:q.examined});
     assert.ok(next.options.every(o=>!q.options.some(x=>x.id===o.id)));
     assert.equal(planSidequest(s,{...base,needs:{...base.needs,verified_only:true}},request).options.length,0);
+    const short=planSidequest(s,base,{...request,filters:{...request.filters,maxDistanceM:250}});
+    assert.ok(short.options.every(o=>o.route.length_m<=250));
     const price=planSidequest(s,base,{...request,filters:{...request.filters,minimumRating:4,spending:'10'}});
     assert.deepEqual(new Set(price.options.map(o=>o.id)),new Set(['100','140']));
 });
@@ -71,6 +73,9 @@ test('a single-stop return outing includes visit and return time and survives sa
         writeLibrary({...emptyLibrary(),packs:[p]},storage);
         assert.equal(readLibrary(storage).library.packs.length,1);
     }
+    const long={...s,edges:edges.map(e=>({...e,length_m:e.length_m*3}))};
+    assert.equal(planSidequest(long,base,{seed:1,filters:{...DEFAULT_QUEST,activity:'food',minutes:15,returnToStart:true,dwell:0,maxDistanceM:250}}).options.length,0);
+    assert.equal(planJourney(nodes,edges,s.walking,{...base,destination:s.walking.assets[0],max_distance_m:10}).recommended,null);
     const blocked=planErrands(nodes,edges,s.walking,base,{stops:[{place_id:'150',dwell_min:0}],return_to_start:true,compare_order:false});
     assert.equal(blocked.recommended,null);
     assert.equal(planJourney(nodes,edges,s.walking,{...base,destination:s.walking.assets.find(a=>a.id==='150')}).recommended,null);
