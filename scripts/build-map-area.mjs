@@ -5,6 +5,8 @@ import { loadPagesPilot } from './pilot-export.mjs';
 import { fileURLToPath } from 'node:url';
 import {gzipSync} from 'node:zlib';
 import {writeCityMapTiles} from './city-map-tiles.mjs';
+import {buildDiscoveryCatalogue} from './indoor-catalogue.mjs';
+import {applyIndoorSurvey} from '../lib/indoor-survey.ts';
 
 const output = new URL('../public/map-area/', import.meta.url);
 await mkdir(output, { recursive: true });
@@ -27,6 +29,15 @@ for (const area of Object.keys(extracts)) {
     // qualified geometry. Fractions are lower bounds on modelled shade, not
     // evidence of full sun in the unmodelled remainder.
     const pilot=area==='elmina'?null:await loadPagesPilot(fileURLToPath(new URL(`../data/${area}/bundle.json`,import.meta.url)),area);
+    let discovery=buildDiscoveryCatalogue({area,bundle:pilot,elements,features,dataDate});
+    let indoorSurvey;
+    try{indoorSurvey=JSON.parse(await readFile(new URL(`../data/${area}/source/indoor-survey.json`,import.meta.url),'utf8'));}
+    catch(error){if(error.code!=='ENOENT')throw error;}
+    if(indoorSurvey)discovery=applyIndoorSurvey(discovery,pilot?.graph.edges??[],indoorSurvey);
+    const discoveryJson=JSON.stringify(discovery);
+    await writeFile(new URL(area+'-discovery.json',output),discoveryJson);
+    await writeFile(new URL(area+'-discovery.json.gz',output),gzipSync(discoveryJson,{level:6}));
+    console.log(area+' discovery:',JSON.stringify(discovery.counts));
     if(area==='kuala-lumpur'&&pilot?.context.city_coverage){
         await writeFile(new URL('kuala-lumpur-boundary.geojson',output),await readFile(new URL('../data/kuala-lumpur/source/boundary.geojson',import.meta.url)));
         const features=pilot.context.city_coverage.cells.map(c=>{const [s,w,n,e]=c.bounds;return {type:'Feature',properties:{id:c.id,mapped_segments:c.paths,in_largest_component:c.core_paths,evidence:'source coverage only; boundary cells overlap; not verified'},geometry:{type:'Polygon',coordinates:[[[w,s],[e,s],[e,n],[w,n],[w,s]]]}};});

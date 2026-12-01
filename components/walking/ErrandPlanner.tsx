@@ -38,15 +38,15 @@ export default function ErrandPlanner({ places, origin, initial, initialBudget, 
     const [returns,setReturns]=useState(initial?.return_to_start??true);
     const [compare,setCompare]=useState(initial?.compare_order??true);
     const [budget,setBudget]=useState(Math.max(5,initialBudget));
-    const ordered=useMemo(()=>places.slice().sort((a,b)=>metres([a.lng,a.lat],[origin[1],origin[0]])-metres([b.lng,b.lat],[origin[1],origin[0]])),[places,origin]);
+    const ordered=useMemo(()=>places.filter(a=>a.properties.discovery_indoor_required!==true).sort((a,b)=>metres([a.lng,a.lat],[origin[1],origin[0]])-metres([b.lng,b.lat],[origin[1],origin[0]])),[places,origin]);
     const explicit=stops.map(s=>s.place_id).filter(Boolean);
-    const valid=stops.every(s=>s.place_id||s.goal)&&new Set(explicit).size===explicit.length;
+    const valid=stops.length>=(returns?1:2)&&stops.every(s=>s.place_id||s.goal)&&new Set(explicit).size===explicit.length;
     return <form className="tg-stack" onSubmit={e=>{e.preventDefault();if(valid)onPlan({stops,return_to_start:returns,compare_order:compare},budget);}}>
-        <p className="tg-small">Combine two or three everyday stops or purposes in the time you have. Walking, crossing waits, required rests, visits and your return all count towards the budget.</p>
-        {stops.map((stop,index)=><StopPicker key={index} stop={stop} index={index} places={ordered} onChange={part=>setStops(before=>before.map((s,i)=>i===index?part:s))} removable={stops.length>2} onRemove={()=>setStops(before=>before.filter((_,i)=>i!==index))}/>)}
+        <p className="tg-small">Combine up to three everyday stops or purposes in the time you have. Walking, crossing waits, required rests, visits and your return all count towards the budget.</p>
+        {stops.map((stop,index)=><StopPicker key={index} stop={stop} index={index} places={ordered} onChange={part=>setStops(before=>before.map((s,i)=>i===index?part:s))} removable={stops.length>(returns?1:2)} onRemove={()=>setStops(before=>before.filter((_,i)=>i!==index))}/>)}
         {stops.length<3&&<button type="button" className="tg-btn" onClick={()=>setStops(before=>[...before,emptyStop()])}><Plus size={17} aria-hidden/>Add stop</button>}
         <label className="tg-label">Total available time (minutes)<input className="tg-input" type="number" min={5} max={WALK_BUDGETS.at(-1)} value={budget} onChange={e=>setBudget(Math.max(5,Math.min(120,Number(e.target.value))))}/></label>
-        <label className="flex items-center gap-3 min-h-11"><input className="h-5 w-5 shrink-0" type="checkbox" checked={returns} onChange={e=>setReturns(e.target.checked)}/>Return to the original start</label>
+        <label className="flex items-center gap-3 min-h-11"><input className="h-5 w-5 shrink-0" type="checkbox" checked={returns} onChange={e=>{setReturns(e.target.checked);if(!e.target.checked&&stops.length<2)setStops(before=>[...before,emptyStop()]);}}/>Return to the original start</label>
         <label className="flex items-center gap-3 min-h-11"><input className="h-5 w-5 shrink-0" type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/>Compare stop order</label>
         <button type="submit" className="tg-btn tg-btn-primary" disabled={!valid}><ListChecks size={20} aria-hidden/>Plan errands</button>
     </form>;

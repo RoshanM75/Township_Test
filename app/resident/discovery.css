@@ -1,0 +1,170 @@
+/* A dedicated discovery experience, not more controls over the street map. */
+.tg-shortcut-icon[data-tone="purple"],.tg-featured-icon[data-tone="purple"]{background:#eee6fa;color:#6842a0}
+.tg-featured-icon[data-tone="blue"]{background:#e7eff9;color:#335f87}
+.tg :is(.tg-sidequest,.tg-indoor){--quest-accent:#5c3b8e;--quest-soft:#f1ebf9;--quest-line:#e2d9ed;gap:1rem}
+.tg-quest-banner,.tg-indoor-hero{position:relative;display:flex;align-items:center;gap:1rem;overflow:hidden;padding:1.35rem;border-radius:1.35rem}
+.tg-quest-banner{background:linear-gradient(128deg,#3d2a61,#65448b 65%,#795a9b);color:#fff;isolation:isolate}
+.tg-quest-banner::after{content:"";position:absolute;width:14rem;height:14rem;border:1px solid #ffffff24;border-radius:48%;transform:rotate(-32deg);right:-4.5rem;top:-5rem;box-shadow:0 0 0 1.1rem #ffffff0c,0 0 0 2.3rem #ffffff0b;z-index:-1}
+.tg-quest-eyebrow,.tg-kicker{display:inline-flex;align-items:center;gap:.3rem;font-size:.68rem;font-weight:760;letter-spacing:.095em;line-height:1.4}
+.tg-quest-eyebrow{color:#e7d9ff}
+.tg-quest-banner h3,.tg-indoor-hero h3{font-size:clamp(1.38rem,5.6vw,1.8rem);line-height:1.1;letter-spacing:-.045em;font-weight:780;margin:.55rem 0}
+.tg-quest-banner p,.tg-indoor-hero p{font-size:.88rem;line-height:1.55;margin:0;max-width:29rem}
+.tg-quest-banner p{color:#f2eafb}
+.tg-quest-banner-icon{display:grid;place-items:center;color:#fff;background:#ffffff19;border:1px solid #ffffff42;border-radius:1.3rem;width:3.8rem;height:3.8rem;flex:none;transform:rotate(-9deg)}
+.tg-quest-from,.tg-quest-profile,.tg-indoor-callout{display:flex;align-items:center;gap:.6rem;padding:.78rem .9rem;border-radius:1rem;border:var(--bw) solid var(--line);background:var(--surface);min-width:0}
+.tg-quest-from>svg,.tg-quest-profile>svg,.tg-indoor-callout>svg{color:var(--quest-accent,var(--brand));flex:none}
+.tg-quest-from>div,.tg-quest-profile>div,.tg-indoor-callout>div{flex:1;min-width:0}
+.tg-quest-from strong,.tg-quest-from small,.tg-quest-profile strong{display:block;overflow-wrap:anywhere}
+.tg-quest-from small,.tg-quest-profile p,.tg-indoor-callout p{color:var(--muted);font-size:.78rem;line-height:1.4;margin:0}
+.tg-quest-from strong,.tg-quest-profile strong,.tg-indoor-callout strong{font-size:.9rem;font-weight:740}
+.tg-quest-private{display:inline-flex;align-items:center;gap:.22rem;color:var(--muted);font-size:.7rem;font-weight:650;white-space:nowrap}
+.tg-quest-section,.tg-indoor-directory,.tg-indoor-route-box,.tg-indoor-selection{display:flex;flex-direction:column;gap:.7rem;border:var(--bw) solid var(--line);border-radius:1.15rem;background:var(--surface);padding:1rem;min-width:0}
+.tg-quest-section h3,.tg-indoor-directory h3,.tg-indoor-route-box h3{font-size:1.04rem;font-weight:760;letter-spacing:-.02em;line-height:1.25;display:flex;align-items:center;gap:.38rem}
+.tg-quest-activities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
+.tg-quest-activities button{min-height:5.3rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.42rem;border:1.5px solid var(--line);border-radius:.95rem;padding:.5rem .25rem;text-align:center;background:var(--bg);line-height:1.2;color:var(--ink);font-weight:650;font-size:.8rem;overflow-wrap:anywhere}
+.tg-quest-activities button>span{width:2.5rem;height:2.5rem;display:grid;place-items:center;background:#eaf2ed;color:#286a53;border-radius:.82rem}
+.tg-quest-activities button:nth-child(2)>span,.tg-quest-activities button:nth-child(5)>span{background:#f5ecd9;color:#8a571e}
+.tg-quest-activities button:nth-child(3)>span{background:#f9e7e9;color:#9d3554}
+.tg-quest-activities button:nth-child(6)>span{background:var(--quest-soft);color:var(--quest-accent)}
+.tg-quest-activities button[aria-pressed="true"]{border-color:var(--quest-accent);background:var(--quest-soft);color:var(--quest-accent);box-shadow:inset 0 0 0 1px var(--quest-accent)}
+.tg-quest-heading{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
+.tg-quest-heading>span:not(.tg-kicker):not(.tg-indoor-badge){font-size:.74rem;color:var(--muted);text-align:right}
+.tg-quest-chips{display:flex;flex-wrap:wrap;align-items:center;gap:.38rem;min-width:0}
+.tg-quest-chips>button,.tg-quest-chips>span{border:1px solid var(--line);border-radius:.75rem;padding:.47rem .65rem;display:inline-flex;align-items:center;justify-content:center;gap:.24rem;background:var(--bg);font-size:.78rem;font-weight:650;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
+.tg-quest-chips>button{min-height:2.75rem}
+.tg-quest-chips>button[aria-pressed="true"]{background:var(--quest-soft);border-color:var(--quest-accent);color:var(--quest-accent)}
+.tg-quest-switch{min-height:3.15rem;display:flex;align-items:center;gap:.68rem;padding:.55rem .1rem;line-height:1.4;font-size:.85rem}
+.tg-quest-switch input{height:1.3rem;width:1.3rem;flex:none;accent-color:var(--quest-accent)}
+.tg-quest-switch>span{min-width:0}
+.tg-quest-switch strong,.tg-quest-switch small{display:block}
+.tg-quest-switch strong{font-weight:720}
+.tg-quest-switch small{color:var(--muted);font-size:.76rem}
+.tg-quest-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.tg-quest-label{font-size:.8rem;font-weight:710;display:flex;flex-direction:column;gap:.38rem;color:var(--ink);min-width:0}
+.tg-quest-label .tg-input{min-height:3rem;width:100%;min-width:0;font-size:1rem;font-weight:500;border-radius:.76rem}
+.tg-quest-filters>summary,.tg-quest-feedback>summary{display:flex;align-items:center;gap:.45rem;min-height:2.65rem}
+.tg-quest-filters>summary .tg-small{margin-left:auto}
+.tg-quest-main{min-height:3.5rem;background:var(--quest-accent);border-color:var(--quest-accent);justify-content:center;font-weight:760}
+.tg-quest-main svg:last-child{margin-left:auto}
+.tg-quest-searching,.tg-quest-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.75rem;border:var(--bw) solid var(--line);border-radius:1.2rem;padding:1.75rem 1rem;background:var(--surface)}
+.tg-quest-searching p,.tg-quest-empty p{font-size:.86rem;line-height:1.5;color:var(--muted)}
+.tg-quest-empty>svg{color:var(--quest-accent)}
+.tg-quest-empty h3{font-size:1.15rem;font-weight:770}
+.tg-quest-pick{border:var(--bw) solid var(--line);background:var(--surface);border-radius:1.3rem;padding:1rem;display:flex;flex-direction:column;gap:.85rem;min-width:0}
+.tg-quest-pick-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem;color:var(--quest-accent);font-weight:720;font-size:.71rem;letter-spacing:.06em}
+.tg-quest-pick-head span{display:flex;align-items:center;gap:.3rem}
+.tg-quest-pick-head small{color:var(--muted);letter-spacing:0;white-space:nowrap}
+.tg-quest-pick h3,.tg-indoor-title h3,.tg-indoor-selection h3{font-size:1.5rem;font-weight:780;line-height:1.15;letter-spacing:-.045em;overflow-wrap:anywhere}
+.tg-quest-metrics,.tg-indoor-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.38rem}
+.tg-quest-metrics>div,.tg-indoor-counts>div{display:flex;flex-direction:column;align-items:flex-start;gap:.22rem;background:var(--bg);border:1px solid var(--line);border-radius:.85rem;padding:.68rem .58rem;min-width:0}
+.tg-quest-metrics svg{color:var(--quest-accent)}
+.tg-quest-metrics strong,.tg-indoor-counts strong{font-size:1.13rem;font-weight:760;overflow-wrap:anywhere}
+.tg-quest-metrics small,.tg-indoor-counts small{font-size:.73rem;line-height:1.3;color:var(--muted)}
+.tg-quest-map{width:100%;border-radius:1rem;overflow:hidden;background:#f1f4ef;border:1px solid var(--line)}
+.tg-quest-map svg{display:block;width:100%;height:auto}
+.tg-quest-sketch{display:block;width:100%;max-height:12.5rem;height:auto;border-radius:1rem;border:1px solid var(--line);background:#f0f4ee}
+.tg-quest-stops{padding:.7rem;background:var(--bg);border-radius:.75rem;display:grid;gap:.35rem;font-size:.84rem}
+.tg-quest-why{border-top:1px solid var(--line);padding-top:.65rem}
+.tg-quest-why summary{display:flex;align-items:center;gap:.35rem;font-size:.86rem;font-weight:740;color:var(--quest-accent);min-height:2rem}
+.tg-quest-why ul{list-style:disc;padding:.3rem .2rem .2rem 1.2rem;font-size:.82rem;line-height:1.45;color:var(--muted)}
+.tg-quest-why li+li{margin-top:.38rem}
+.tg-quest-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.tg-quest-actions .tg-btn{flex:1 1 7rem;min-width:0;line-height:1.3}
+.tg-quest-pick .tg-btn-primary{background:var(--quest-accent);border-color:var(--quest-accent)}
+.tg-quest-votes{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem}
+.tg-quest-votes button{min-height:2.75rem}
+.tg-rating-stars{display:flex;gap:.4rem;flex-wrap:wrap}
+.tg-rating-stars button{display:grid;place-items:center;border:1px solid var(--line);border-radius:.7rem;min-height:2.75rem;min-width:2.75rem;flex:1;color:#98601b;background:var(--bg)}
+.tg-indoor-hero{background:#e8f0f7;color:#234865;align-items:flex-start}
+.tg-indoor-hero-icon,.tg-indoor-tile-icon{display:grid;place-items:center;border-radius:.95rem;background:#e7eff9;color:#335f87;flex:none}
+.tg-indoor-hero-icon{width:3.1rem;height:3.1rem;background:#d6e4f1}
+.tg-indoor-hero p{color:#47627a}
+.tg-indoor-counts strong{color:#335f87;font-size:1.38rem}
+.tg-indoor-title{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem}
+.tg-indoor-title>div{min-width:0}
+.tg-indoor-title h3{margin:.36rem 0}
+.tg-indoor-title p{font-size:.78rem;line-height:1.4;color:var(--muted)}
+.tg-indoor-title .tg-kicker{color:#496c8e}
+.tg-indoor-badge{display:inline-flex;align-items:center;justify-content:center;border-radius:.65rem;background:#f5ecdb;color:#73501f;border:1px solid #ead9b7;min-height:1.6rem;font-weight:710;font-size:.67rem;line-height:1.25;padding:.31rem .45rem;max-width:100%;text-align:center}
+.tg-indoor-badge[data-ready="true"]{background:#e9f4ed;border-color:#c2e2d0;color:#205d44}
+.tg-indoor-buildings,.tg-indoor-points{display:flex;flex-direction:column;gap:.46rem;padding:0;list-style:none;min-width:0}
+.tg-indoor-building-card,.tg-indoor-points button{display:flex;gap:.6rem;align-items:center;text-align:left;width:100%;border:var(--bw) solid var(--line);padding:.72rem .7rem;border-radius:.95rem;min-height:4.65rem;background:var(--surface);color:var(--ink)}
+.tg-indoor-building-card>span:nth-child(2),.tg-indoor-points button>span:nth-child(2){flex:1;min-width:0;display:flex;align-items:flex-start;flex-direction:column;gap:.28rem}
+.tg-indoor-building-card strong,.tg-indoor-points strong{font-weight:740;font-size:.9rem;overflow-wrap:anywhere}
+.tg-indoor-building-card small,.tg-indoor-points small{color:var(--muted);font-size:.76rem;line-height:1.35;overflow-wrap:anywhere}
+.tg-indoor-tile-icon{width:2.7rem;height:2.7rem}
+.tg-indoor-building-card>svg,.tg-indoor-points button>svg{flex:none;color:var(--muted)}
+.tg-indoor-points button[aria-pressed="true"]{border-color:#335f87;background:#ecf3fa;box-shadow:inset 0 0 0 1px #335f87}
+.tg-indoor-back{align-self:flex-start;min-height:2.75rem}
+.tg-indoor-floor-strip{display:flex;gap:.45rem;overflow-x:auto;padding:.12rem .08rem .35rem;scrollbar-width:thin;scrollbar-color:#a9bacd transparent}
+.tg-indoor-floor-strip button{min-width:3.2rem;min-height:3.25rem;flex:none;border:1px solid var(--line);border-radius:.82rem;font-weight:740;color:#335f87;background:var(--surface);padding:.45rem .6rem;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.18}
+.tg-indoor-floor-strip button small{font-size:.63rem;font-weight:500;opacity:.84;padding-top:.2rem}
+.tg-indoor-floor-strip button[aria-pressed="true"]{background:#335f87;border-color:#335f87;color:#fff}
+.tg-indoor-map-wrap{border:1px solid var(--line);border-radius:1.1rem;background:var(--surface);padding:.72rem;min-width:0}
+.tg-indoor-map-top{display:flex;justify-content:space-between;align-items:center;gap:.45rem;flex-wrap:wrap;padding-bottom:.55rem}
+.tg-indoor-map-top strong{font-size:.85rem;font-weight:730}
+.tg-indoor-map-tools,.tg-indoor-zoom{display:flex;gap:.25rem;align-items:center}
+.tg-indoor-map-tools button,.tg-indoor-zoom button{display:flex;align-items:center;justify-content:center;gap:.25rem;min-height:2.75rem;min-width:2.75rem;border:1px solid var(--line);border-radius:.65rem;padding:.35rem .48rem;font-size:.73rem;font-weight:710;color:#335f87;background:var(--surface)}
+.tg-indoor-map-tools button[aria-pressed="true"]{background:#335f87;border-color:#335f87;color:#fff}
+.tg-indoor-map{position:relative;overflow:hidden;border:1px solid #dae0db;border-radius:.83rem;background:#f1f4ef}
+.tg-indoor-map svg{display:block;width:100%;height:auto;min-height:13rem}
+.tg-indoor-zoom{justify-content:flex-end;padding:.45rem 0 .1rem}
+.tg-floor-dot{cursor:pointer}
+.tg-floor-dot:focus{outline:2px solid #335f87;outline-offset:3px}
+.tg-indoor-map-key{display:flex;flex-wrap:wrap;gap:.45rem .72rem;font-size:.69rem;color:var(--muted);margin:.55rem 0}
+.tg-indoor-map-key span{display:inline-flex;align-items:center;gap:.3rem}
+.tg-indoor-map-key i{width:.8rem;height:.3rem;border-radius:.15rem;display:inline-block}
+.tg-indoor-selection .tg-kicker{color:#486e90}
+.tg-indoor-result-head{display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:.75rem;border:1px solid #c8e3d5;border-radius:.9rem;background:#eaf5ef}
+.tg-indoor-result-head strong{display:block;font-weight:770;font-size:1.5rem;color:#205c43}
+.tg-indoor-result-head small{display:block;font-size:.76rem;line-height:1.35;color:#365c4d}
+.tg-indoor-guide{display:flex;flex-direction:column;gap:.6rem;padding:.9rem;border:1px solid #c8d9eb;border-radius:.9rem;background:#eaf1f9}
+.tg-indoor-guide .tg-kicker{color:#335f87}
+.tg-indoor-guide>strong{font-size:1.24rem;font-weight:760;line-height:1.2}
+.tg-indoor-guide p{font-size:.89rem;line-height:1.45}
+.tg-indoor-guide .tg-quest-actions .tg-btn{flex:1 1 4rem}
+.tg-indoor-steps{display:flex;flex-direction:column;gap:.4rem;list-style:none;padding:.5rem 0}
+.tg-indoor-steps button{display:flex;align-items:center;gap:.55rem;text-align:left;padding:.6rem;border:1px solid var(--line);border-radius:.8rem;width:100%;min-height:2.75rem;font-size:.82rem}
+.tg-indoor-steps button>span:first-child{display:grid;place-items:center;background:#e7eff9;color:#335f87;width:1.8rem;height:1.8rem;border-radius:.55rem;flex:none;font-weight:750}
+.tg-indoor-steps button>span:nth-child(2){flex:1}
+.tg-indoor-steps strong{display:block;font-size:.84rem}
+.tg-indoor-code .tg-location-qr{width:min(100%,13rem);height:auto;margin:.7rem auto;background:#fff;border:1px solid var(--line);padding:.5rem;border-radius:.5rem}
+.tg-qr-link{width:100%;font-size:1rem}
+.tg-indoor-callout{background:#eaf1f9;border-color:#d0dfec;align-items:flex-start}
+.tg-indoor-callout>div .tg-text-action{min-height:2.75rem}
+.tg.hc :is(.tg-quest-banner,.tg-indoor-hero,.tg-quest-activities button,.tg-quest-chips>span,.tg-indoor-result-head,.tg-indoor-guide,.tg-indoor-badge,.tg-indoor-callout){background:var(--surface);border:var(--bw) solid var(--line);color:var(--ink)}
+.tg.hc :is(.tg-quest-banner p,.tg-quest-eyebrow,.tg-indoor-hero p,.tg-indoor-result-head strong,.tg-indoor-guide .tg-kicker){color:var(--ink)}
+.tg.hc :is(.tg-quest-activities,.tg-quest-chips,.tg-indoor-floor-strip,.tg-indoor-map-tools) button[aria-pressed="true"]{background:#111;color:#fff;border-color:#111}
+.tg.hc .tg-quest-banner-icon{background:#000}
+.tg[data-scale="xlarge"] :is(.tg-quest-two,.tg-quest-metrics,.tg-indoor-counts){grid-template-columns:1fr}
+.tg[data-scale="xlarge"] .tg-quest-activities{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:360px){
+ .tg-quest-banner,.tg-indoor-hero{padding:1rem;gap:.65rem}
+ .tg-quest-banner-icon{width:3.05rem;height:3.05rem}
+ .tg-quest-section,.tg-indoor-directory,.tg-indoor-route-box,.tg-indoor-selection,.tg-quest-pick{padding:.77rem}
+ .tg-quest-two{grid-template-columns:1fr}
+ .tg-quest-metrics>div,.tg-indoor-counts>div{padding:.5rem .38rem}
+ .tg-indoor-title{flex-wrap:wrap}
+ .tg-quest-private{display:none}
+}
+/* Pin the primary action and shuffle controls while preferences and results
+   scroll independently. This also avoids repeating the hero above each pick. */
+.tg-dialog.tg-quest-dialog{height:min(94dvh,52rem);max-height:94dvh;overflow:hidden}
+.tg-quest-dialog>.tg-dialog-panel{height:100%;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0;min-height:0}
+.tg-quest-dialog .tg-dialog-heading{position:static;flex:none}
+.tg-quest-dialog .tg-sheet-handle{flex:none}
+.tg-sidequest{display:flex;flex-direction:column;min-height:0;flex:1;gap:0!important}
+.tg-quest-scroll{overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:0;scrollbar-width:thin;padding:.1rem .08rem .85rem;scroll-padding-top:.5rem}
+.tg-quest-footer{flex:none;border-top:1px solid var(--line);padding:.72rem .05rem max(.85rem,env(safe-area-inset-bottom));background:var(--surface)}
+.tg-quest-footer>.tg-btn{width:100%}
+.tg-quest-footer .tg-quest-actions{flex-wrap:nowrap}
+.tg-quest-footer .tg-quest-actions .tg-btn:last-child{flex:1.6 1 9rem}
+.tg-quest-change-start{min-height:2.75rem;font-size:.79rem;flex:none}
+.tg-indoor-route-box{scroll-margin-top:4.75rem}
+.tg-indoor-map{width:100%;display:block;height:auto;min-height:13rem}
+.tg-indoor-map-key i[data-kind="place"]{background:#87683f;height:.58rem;width:.58rem;border-radius:50%}
+.tg-indoor-map-key i[data-kind="path"]{background:#35806b}
+.tg-indoor-map-key i[data-kind="route"]{background:#8b2b45;height:.35rem}
+@media(min-width:1024px){.tg-dialog.tg-quest-dialog{max-height:88dvh}}
+@media(max-width:360px){.tg-quest-footer .tg-quest-actions .tg-btn{font-size:.8rem;padding-inline:.55rem;gap:.3rem}.tg-quest-footer .tg-quest-actions .tg-btn svg{width:1.05rem}}
+.tg[data-scale="xlarge"] .tg-quest-footer .tg-quest-actions{flex-wrap:wrap}

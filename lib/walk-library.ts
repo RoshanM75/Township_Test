@@ -44,7 +44,7 @@ function packValid(p: WalkPack) {
         && ['length_m','total_min','rest_min'].every(k => Number.isFinite(p.route[k as keyof JourneyRoute]))
         && p.route.entrance && typeof p.route.entrance.name === 'string' && p.route.destination && typeof p.route.destination.name === 'string'
         && (p.routine===undefined || typeof p.routine.label==='string'&&p.routine.label.trim().length>0&&p.routine.label.length<=80&&typeof p.routine.enabled==='boolean')
-        && (p.route.errand_stops===undefined || Array.isArray(p.route.errand_stops)&&p.route.errand_stops.length>=2&&p.route.errand_stops.length<=3
+        && (p.route.errand_stops===undefined || Array.isArray(p.route.errand_stops)&&p.route.errand_stops.length>=(p.route.errand_returns?1:2)&&p.route.errand_stops.length<=3
             &&p.route.errand_stops.every(stop=>stop&&typeof stop.destination?.id==='string'&&typeof stop.entrance?.id==='string'&&instant(stop.arrival_at)&&instant(stop.leave_at)
                 &&Number.isFinite(stop.dwell_min)&&stop.dwell_min>=0&&stop.dwell_min<=60))
         && Array.isArray(p.edges) && p.edges.every(e => Number.isFinite(e.id) && Array.isArray(e.geometry))

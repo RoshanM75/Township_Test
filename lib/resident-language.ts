@@ -1,6 +1,11 @@
 export type ResidentLanguage = 'en' | 'ms';
 
 const malay = {
+    'Sidequest':'Sidequest', 'Indoor maps':'Peta dalaman', 'Inside buildings':'Dalam bangunan', 'View indoor map':'Lihat peta dalaman',
+    'Find shops and building levels':'Cari kedai dan tingkat bangunan', 'Discover a different nearby place':'Terokai tempat lain berdekatan',
+    'Route ends at the building. The shop connection is not confirmed.':'Laluan tamat di bangunan. Sambungan ke kedai belum disahkan.',
+    'Clear Sidequest preferences':'Padam pilihan Sidequest', 'Food':'Makanan', 'Coffee & treats':'Kopi & snek', 'Local shops':'Kedai tempatan',
+    'Outdoors':'Luar bangunan', 'Explore culture':'Terokai budaya', 'Surprise me':'Kejutkan saya','Sidequest preferences cleared.':'Pilihan Sidequest dipadam.', 'Device storage is unavailable.':'Storan peranti tidak tersedia.',
     'View all Kuala Lumpur': 'Lihat seluruh Kuala Lumpur', 'Start near': 'Mula berhampiran',
     'Zoom in for detailed paths and 3D buildings.': 'Zum masuk untuk laluan terperinci dan bangunan 3D.',
     'Zoom in to see walking conditions.': 'Zum masuk untuk melihat keadaan laluan.',

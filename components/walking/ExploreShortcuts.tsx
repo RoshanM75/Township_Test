@@ -1,9 +1,10 @@
 'use client';
 
-import { MapPin, ListChecks, Route, TrainFront, ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
+import { MapPin, ListChecks, Route, TrainFront, Sparkles, ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
 import { residentText, type ResidentLanguage, type ResidentLabel } from '@/lib/resident-language';
 
-const tasks: { id: 'nearby'|'errands'|'guides'|'transit'; label: ResidentLabel; Icon: LucideIcon; tone: string }[] = [
+const tasks: { id: 'nearby'|'errands'|'guides'|'transit'|'sidequest'; label: ResidentLabel; Icon: LucideIcon; tone: string }[] = [
+    { id: 'sidequest', label: 'Sidequest', Icon: Sparkles, tone: 'purple' },
     { id: 'nearby', label: 'Nearby places', Icon: MapPin, tone: 'green' },
     { id: 'errands', label: 'Errands', Icon: ListChecks, tone: 'rose' },
     { id: 'guides', label: 'Local guides', Icon: Route, tone: 'gold' },

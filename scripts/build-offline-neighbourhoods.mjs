@@ -7,6 +7,7 @@ import { createPreviewSnapshot } from './preview-snapshot.mjs';
 import { buildSurveyWorklist } from './survey-worklists.mjs';
 import { buildNeighbourhoodPack,packDefinitions } from './neighbourhood-packs.mjs';
 import { validateNeighbourhoodPack } from '../lib/neighbourhood-pack.ts';
+import {applyDiscoveryData} from '../lib/discovery-data.ts';
 
 const root=new URL('../',import.meta.url),pub=new URL('public/',root),out=new URL('offline-data/',pub);
 await mkdir(out,{recursive:true});await mkdir(new URL('.local/',root),{recursive:true});
@@ -22,7 +23,10 @@ for(const area of (exampleOnly?['elmina']:['kuala-lumpur','pasar-seni','um-campu
         bundle=createPreviewSnapshot(await read(new URL('.local/offline-graph.json',root)),raw,raw.osm3s?.timestamp_osm_base??'2026-10-18T18:50:06Z');
     }else bundle=await loadPagesPilot(fileURLToPath(new URL(`data/${area}/bundle.json`,root)),area);
     if(!bundle)continue;
-    const [world,basemap,shade,gaps]=await Promise.all([`${area}-world.json`,`${area}.geojson`,`${area}-shade.json`,`${area}-survey-gaps.geojson`].map(name=>read(new URL(`map-area/${name}`,pub))));
+    const [world,basemap,shade,gaps,discovery]=await Promise.all([`${area}-world.json`,`${area}.geojson`,`${area}-shade.json`,`${area}-survey-gaps.geojson`,`${area}-discovery.json`].map(name=>read(new URL(`map-area/${name}`,pub))));
+    // Preserve the indoor destination guard in the downloaded outdoor
+    // planner, even though the full indoor explorer needs the connected app.
+    bundle={...bundle,walking:applyDiscoveryData(bundle.walking,discovery)};
     const worklist=buildSurveyWorklist(bundle,world);
     await writeFile(new URL(`map-area/${area}-field-worklist.csv`,pub),worklist.csv);
     await writeFile(new URL(`map-area/${area}-field-worklist.json`,pub),JSON.stringify(worklist.summary));

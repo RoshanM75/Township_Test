@@ -1,0 +1,2 @@
+# Preserve generated and source PDFs byte-for-byte.
+*.pdf binary

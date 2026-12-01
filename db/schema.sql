@@ -260,3 +260,25 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- Structured, moderated public destination recommendations. Never store a
+-- resident's profile, GPS history or identifying details with a contribution.
+CREATE TABLE IF NOT EXISTS discovery_contributions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    submission_id UUID NOT NULL UNIQUE,
+    area_id TEXT NOT NULL CHECK (area_id IN ('elmina','pasar-seni','um-campus','kuala-lumpur')),
+    dataset_id TEXT NOT NULL,
+    asset_id BIGINT NOT NULL REFERENCES walking_assets(id),
+    kind TEXT NOT NULL CHECK (kind IN ('recommendation','directory')),
+    rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
+    tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+    facts JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','dismissed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reviewed_at TIMESTAMPTZ,
+    valid_until TIMESTAMPTZ,
+    review_reference TEXT,
+    CHECK ((kind='recommendation' AND rating IS NOT NULL) OR (kind='directory' AND rating IS NULL))
+);
+CREATE INDEX IF NOT EXISTS discovery_public_feed_idx
+    ON discovery_contributions(area_id,dataset_id,status,valid_until,asset_id);

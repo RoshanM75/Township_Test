@@ -8,6 +8,8 @@ import { compareMaintenanceImpact, type ImpactRequest } from './maintenance-impa
 import { planErrands, type ErrandRequest } from './errand-planner.ts';
 import type { WalkingWeather } from './comfort.ts';
 import { solarModel, type ShadeDataset } from './solar-shade.ts';
+import {planSidequest,type QuestRequest} from './sidequest.ts';
+import {planIndoorJourney,type IndoorRequest} from './indoor-routing.ts';
 
 export interface PlanningSnapshot {
     nodes: PathNode[];
@@ -19,7 +21,7 @@ export interface PlanningSnapshot {
 }
 
 export interface SearchCommand {
-    type: 'journey' | 'return' | 'discover' | 'facilities' | 'community' | 'errands';
+    type: 'journey' | 'return' | 'discover' | 'facilities' | 'community' | 'errands' | 'sidequest' | 'indoor';
     input: PlanningInput | Omit<PlanningInput, 'destination' | 'entrance_id'>;
     feels_like?: number | null;
     kind?: FacilityKind;
@@ -28,6 +30,8 @@ export interface SearchCommand {
     modes?: Mode[];
     suggestBudget?: boolean;
     errands?: ErrandRequest;
+    quest?: QuestRequest;
+    indoor?: IndoorRequest;
 }
 
 export interface DepartureOption {
@@ -75,6 +79,12 @@ function dispatchWithin(snapshot: PlanningSnapshot, command: PlanningCommand) {
                 reasons: [`A matching route takes about ${minutes} min. Your trip budget is ${input.needs.budget_min} min.`],
             } satisfies JourneyPlan;
         }
+        case 'sidequest':
+            if(!command.quest)throw Error('Choose Sidequest preferences.');
+            return planSidequest(snapshot,command.input,command.quest,model);
+        case 'indoor':
+            if(!command.indoor)throw Error('Choose a building and floor destination.');
+            return planIndoorJourney(snapshot,command.input,command.indoor,model);
         case 'impact': return compareMaintenanceImpact(nodes,edges,walking,hazards,command.request,shade);
         case 'errands':
             if (!command.errands) throw Error('Choose your errands.');
