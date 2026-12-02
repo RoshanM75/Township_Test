@@ -47,12 +47,12 @@ function checkVisit(asset: WalkingAsset, entrance: WalkingAsset, data: WalkingDa
 export function planErrands(nodes: PathNode[], edges: PathEdge[], data: WalkingData, input: BaseInput,
     errands: ErrandRequest, hazards: HazardReport[] = [], feelsLike?: number | null, solar?:SolarModel): JourneyPlan {
     const fail = (reason: string): JourneyPlan => ({ routes: {}, recommended: null, reasons: [reason] });
-    if (!errands || !Array.isArray(errands.stops) || errands.stops.length < 2 || errands.stops.length > 3 ||
+    if (!errands || !Array.isArray(errands.stops) || errands.stops.length < (errands.return_to_start?1:2) || errands.stops.length > 3 ||
         errands.stops.some(stop => (!stop.place_id && (!isPlaceGoal(stop.goal)||stop.goal==='all')) || !Number.isFinite(stop.dwell_min) || stop.dwell_min < 0 || stop.dwell_min > 60))
-        return fail('Choose two or three places or purposes and a valid time at each stop.');
+        return fail('Choose one stop with a return, or two or three places, and a valid time at each stop.');
     if (!Number.isFinite(Date.parse(input.departure_at))) return fail('Choose a valid departure time.');
     const kinds=['destination','transit','toilet','water','shelter','rest'];
-    const normal=data.assets.filter(asset=>kinds.includes(asset.kind));
+    const normal=data.assets.filter(asset=>kinds.includes(asset.kind)&&asset.properties.discovery_indoor_required!==true);
     const connected=new Set(data.assets.filter(asset=>asset.edge_id!==null&&asset.edge_fraction!==null).map(asset=>asset.parent_id??asset.id));
     const speed=input.needs.speed_mps??PROFILES[input.profile].speed_mps;
     const limit=speed*input.needs.budget_min*60;
@@ -118,6 +118,7 @@ export function planErrands(nodes: PathNode[], edges: PathEdge[], data: WalkingD
         const sum = (field: 'length_m'|'walk_min'|'rest_min'|'sun_exposed_min'|'uncovered_m'|'unsheltered_m'|'dark_m'|'crossings'|'unverified_crossings'|'verified_rest_stops') =>
             legs.reduce((total, leg) => total + leg[field], 0);
         const length = sum('length_m');
+        if(input.max_distance_m&&length>input.max_distance_m+.001){reason='No calculated outing fits your '+input.max_distance_m+' m total walking limit.';continue;}
         const evidence = [...new Map(legs.flatMap(leg => leg.evidence).map(item => [item.edge_id,item])).values()]
             .map(row => ({ ...row, missing:[...new Set(legs.flatMap(leg => leg.evidence.filter(item => item.edge_id === row.edge_id).flatMap(item => item.missing)))] }));
         const unchecked = evidence.filter(row => row.missing.length > 0).length;
@@ -159,7 +160,7 @@ export function readErrands(value: string | null): ErrandRequest | null {
     if(!value || value.length>1800)return null;
     try{
         const r=JSON.parse(value) as ErrandRequest;
-        if(!Array.isArray(r.stops)||r.stops.length<2||r.stops.length>3||typeof r.return_to_start!=='boolean'||typeof r.compare_order!=='boolean'
+        if(!Array.isArray(r.stops)||r.stops.length<(r.return_to_start?1:2)||r.stops.length>3||typeof r.return_to_start!=='boolean'||typeof r.compare_order!=='boolean'
             ||r.stops.some(s=>typeof s.place_id!=='string'||s.place_id.length>180||(!s.place_id&&(!isPlaceGoal(s.goal)||s.goal==='all'))||
                 (s.goal!==undefined&&!isPlaceGoal(s.goal))||!Number.isFinite(s.dwell_min)||s.dwell_min<0||s.dwell_min>60)
             ||new Set(r.stops.map(s=>s.place_id).filter(Boolean)).size!==r.stops.filter(s=>s.place_id).length)return null;

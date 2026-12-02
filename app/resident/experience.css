@@ -90,7 +90,7 @@
 .tg:is([data-panel="open"],[data-panel="full"]) .tg-sheet-preview { border-bottom:1px solid var(--line); padding-bottom:.6rem; }
 
 /* Quick, task-based entry points; no tiny icon-only shortcuts. */
-.tg-explore-shortcuts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.4rem; }
+.tg-explore-shortcuts { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.4rem; }
 .tg-shortcut { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:.38rem; color:var(--ink); border-radius:1rem; padding:.25rem .12rem .15rem; min-width:0; min-height:4.35rem; font-size:.76rem; font-weight:650; line-height:1.2; overflow-wrap:anywhere; text-align:center; }
 .tg-shortcut-icon { display:grid; place-items:center; width:2.55rem; height:2.55rem; border-radius:.9rem; }
 .tg-shortcut-icon[data-tone="green"],.tg-featured-icon[data-tone="green"] { background:var(--cover-light); color:var(--cover); }

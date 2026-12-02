@@ -170,3 +170,9 @@ The `.local` directory is ignored by Git. Store backups separately when you need
 ### Kuala Lumpur citywide pilot
 
 The municipal city dataset adds 27 neighbourhood starts and a unified, indexed walking graph while retaining Central KL, UM and Elmina. See the [city coverage, routing and source documentation](docs/kuala-lumpur-city.md).
+
+## Sidequest and indoor maps
+
+The Explore panel includes Sidequest: a route-aware shuffle for local destinations, with walking time/distance, cuisine, price, recorded hours, route comfort, group and return-trip options. Indoor maps are available from Layers and the expanded Explore panel; known building floors, units, passage geometry and explicit floor-changing routes use the same versioned pedestrian data. Directory-only locations are not presented as exact shop-door routes. The server's Places & indoors workspace moderates structured recommendations and publishes dated public venue details.
+
+See the [implementation and licensed floor-plan import guide](docs/sidequest-and-indoor-navigation.md) and the [data acquisition and field-verification PDF](docs/TownshipGo%20Data%20Acquisition%20Guide.pdf).

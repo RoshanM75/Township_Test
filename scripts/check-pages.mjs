@@ -84,7 +84,14 @@ for(const area of metadata.areas){
         for(const name of ['boundary','coverage'])await access(new URL(`map-area/${area}-${name}.geojson`,out));
         assert.ok(context.neighbourhoods.length>=25&&context.neighbourhoods.every(n=>n.start));
     }
-    const areaGraph=await read('graph');areaCounts.push(`${area}: ${areaGraph.edges.length} pedestrian segments`);
+    const areaGraph=await read('graph');
+    const discovery=JSON.parse(await readFile(new URL(`map-area/${area}-discovery.json`,out),'utf8'));
+    assert.equal(discovery.area,area);assert.equal(discovery.version,1);
+    if(area!=='elmina')assert.equal(discovery.dataset_id,areaGraph.source.dataset_id);
+    assert.ok(discovery.places&&Array.isArray(discovery.buildings));
+    await access(new URL(`map-area/${area}-discovery.json.gz`,out));
+    if(area==='kuala-lumpur')assert.ok(discovery.counts.places>7000&&discovery.counts.floor_places>=140&&discovery.counts.transitions>=2);
+    areaCounts.push(`${area}: ${areaGraph.edges.length} pedestrian segments`);
     if(area!=='elmina'){
         validatePilotSnapshot({area_id:area,graph:areaGraph,walking:await read('walking-data'),hazards:await read('hazards'),reports:await read('reports'),context});
         for(const name of ['paths','places','transit','satellite']){

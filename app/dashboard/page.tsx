@@ -10,12 +10,13 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import '../workspace.css';
 import MaintenanceImpact from '@/components/operator/MaintenanceImpact';
+import DiscoveryAdmin from '@/components/operator/DiscoveryAdmin';
 import { CONDITION_LABELS } from '@/lib/route-conditions';
 import PreviewNotice from '@/components/walking/PreviewNotice';
 import { IS_PAGES_PREVIEW,sitePath } from '@/lib/site';
 import {
     Footprints, AlertTriangle, AlertCircle, Lightbulb, Sun, Accessibility,
-    MapPin, RefreshCw, Check, X, ClipboardList, Wallet, BarChart3, ShieldCheck, Wrench, ArrowUpRight,
+    MapPin, RefreshCw, Check, X, ClipboardList, Wallet, BarChart3, ShieldCheck, Wrench, ArrowUpRight, Building2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { loadReports, checkReport, markReportFixed, loadWalkingData } from '@/lib/api';
@@ -40,7 +41,7 @@ const POLL_MS = 30_000;
 type Kind = 'shade' | 'light' | 'ramp' | 'crossing';
 type Filter = 'all' | Kind;
 type SortBy = 'priority' | 'recent';
-type Section = 'cases' | 'activity' | 'targets' | 'impact';
+type Section = 'cases' | 'activity' | 'targets' | 'impact' | 'discovery';
 type Notice = { tone: 'ok' | 'warn' | 'error'; text: string };
 
 const KIND_META: Record<Kind, { label: string; Icon: LucideIcon; tone: string }> = {
@@ -372,11 +373,11 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                 }} />}
                 <nav aria-label="Operator workspace" className="tg-work-tabs">
                     {([{value:'cases',label:'Maintenance queue',short:'Queue',Icon:ClipboardList},{value:'activity',label:'Activity and exports',short:'Activity',Icon:BarChart3},
-                        {value:'targets',label:'Access and responsibility',short:'Access records',Icon:ShieldCheck},{value:'impact',label:'Maintenance impact',short:'Repair impact',Icon:Wrench}] as const)
+                        {value:'targets',label:'Access and responsibility',short:'Access records',Icon:ShieldCheck},{value:'impact',label:'Maintenance impact',short:'Repair impact',Icon:Wrench},{value:'discovery',label:'Places and indoor data',short:'Places & indoors',Icon:Building2}] as const)
                         .map(({value,label,short,Icon})=><button type="button" key={value} aria-label={label} aria-pressed={section===value} onClick={()=>{setSection(value);if(value==='targets')setFocusTarget(undefined);}}>
                             <Icon size={20} strokeWidth={1.8} aria-hidden/><span>{short}</span></button>)}
                 </nav>
-                {section !== 'cases' && section !== 'impact' && !operatorKey && <p className="rounded-xl border border-slate-300 bg-white p-4">
+                {section !== 'cases' && section !== 'impact' && section !== 'discovery' && !operatorKey && <p className="rounded-xl border border-slate-300 bg-white p-4">
                     {IS_PAGES_PREVIEW ? 'Live operator tools are available on the server app.' : 'Enter the reviewer key to open this workspace.'}
                 </p>}
                 {section === 'activity' && operatorKey && <ActivityPanel area={area} reviewerKey={operatorKey} onOpenCase={id => {
@@ -384,6 +385,7 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                 }} />}
                 {section === 'targets' && operatorKey && <TargetsPanel area={area} reviewerKey={operatorKey} initial={focusTarget} />}
                 {section === 'impact' && <MaintenanceImpact key={area} area={area} revision={refreshVersion}/> }
+                {section === 'discovery' && <DiscoveryAdmin key={area} area={area} reviewerKey={operatorKey}/>}
                 {section === 'cases' && <>
                 <PilotSources area={area}/>
                 {/* KPI strip */}

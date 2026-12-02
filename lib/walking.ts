@@ -63,7 +63,7 @@ export interface WalkingData {
 }
 
 export function placeSearchText(asset:WalkingAsset){
-    return [asset.name,asset.category,...['osm_name','name_ms','name_en','station_ref','official_name','official_address','osm_amenity','osm_shop'].map(key=>asset.properties[key])].filter(value=>typeof value==='string').join(' ').replaceAll('_',' ').toLowerCase();
+    return [asset.name,asset.category,...['osm_name','name_ms','name_en','station_ref','official_name','official_address','osm_amenity','osm_shop','discovery_cuisine','discovery_building_name','discovery_unit','discovery_floor_label'].map(key=>asset.properties[key])].filter(value=>typeof value==='string').join(' ').replaceAll('_',' ').toLowerCase();
 }
 
 export const COMFORT_PREFERENCES = ['shade', 'shelter', 'lighting', 'controlled_crossings', 'seating'] as const;
@@ -144,7 +144,7 @@ export interface JourneyRoute extends RouteResult {
 }
 
 export type RouteIssue =
-    | { kind: 'start' | 'connection' | 'entrance' | 'closed' | 'needs' }
+    | { kind: 'start' | 'connection' | 'entrance' | 'closed' | 'needs' | 'distance' }
     | { kind: 'budget'; estimated_min: number; suggested_min: number };
 
 export interface JourneyPlan {
@@ -161,6 +161,12 @@ export interface PlanningInput {
     destination: WalkingAsset;
     entrance_id?: string;
     start_asset_id?: string;
+    /** Explicit allowable snap edges for an outdoor-to-indoor journey. */
+    start_edge_ids?: number[];
+    /** Internal floor-connected planner only; never supplied by a public route link. */
+    indoor_exact?: boolean;
+    /** Optional total mapped distance for a selected Sidequest, in metres. */
+    max_distance_m?: number;
     initial_without_rest_min?: number;
     weather?: WalkingWeather|null;
     profile: Profile;

@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Layers, Map as MapIcon, MapPin } from 'lucide-react';
+import { Box, Building2, Layers, Map as MapIcon, MapPin } from 'lucide-react';
 import { SpatialGrid,geometryBounds,type GeoBounds } from '@/lib/spatial-grid';
 import type { PathEdge } from '@/lib/routing';
 import { sitePath } from '@/lib/site';
@@ -24,9 +24,9 @@ export type MapMode = '2d' | '3d';
 
 export default function ResidentMap({
     area, mapMode, onMapModeChange, mapTheme:preferredTheme,onMapThemeChange,showLandmarkModels:preferredLandmarks,onLandmarkModelsChange, informationLayer = 'routes', onInformationLayerChange,
-    neighbourhoods, onNeighbourhoodChange, onNeighbourhoodStart, onNearby, language = 'en', ...mapProps
+    neighbourhoods, onNeighbourhoodChange, onNeighbourhoodStart, onNearby, onIndoor, language = 'en', ...mapProps
 }: InteractiveMapProps & { area: PilotId; mapMode?: MapMode; onMapModeChange?: (mode: MapMode) => void; onMapThemeChange?: (theme:MapTheme)=>void; onLandmarkModelsChange?:(show:boolean)=>void;
-    neighbourhoods?: PilotNeighbourhood[]; onNeighbourhoodChange?: (point?: [number, number]) => void;onNeighbourhoodStart?:(id:string)=>void; onNearby?: () => void }) {
+    neighbourhoods?: PilotNeighbourhood[]; onNeighbourhoodChange?: (point?: [number, number]) => void;onNeighbourhoodStart?:(id:string)=>void; onNearby?: () => void; onIndoor?:()=>void }) {
     const t = (label: ResidentLabel) => residentText(language, label);
     const menu = useRef<HTMLDetailsElement>(null);
     // Treat a city overview as a camera request for the current trip, not a
@@ -132,6 +132,7 @@ export default function ResidentMap({
                                     <option value={id} key={id}>{t(label)}</option>)}
                             </select>
                         </label>}
+                        {onIndoor&&<button type="button" className="tg-map-choice" onClick={()=>{if(menu.current)menu.current.open=false;onIndoor();}}><Building2 size={18} aria-hidden/>{t('Indoor maps')}</button>}
                         {area==='kuala-lumpur'&&<button type="button" className="tg-map-choice" onClick={()=>{onNeighbourhoodChange?.(undefined);setOverviewRequest(previous=>({key:onNeighbourhoodChange?planKey+'|':cameraKey,sequence:(previous?.sequence??0)+1}));if(menu.current)menu.current.open=false;}}>{t('View all Kuala Lumpur')}</button>}
                         {!!neighbourhoods?.length && <label>{t('Map neighbourhood')}
                             <select value={neighbourhood?.id ?? ''} onChange={event => {

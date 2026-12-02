@@ -7,7 +7,7 @@ import { useSearchParams,useRouter } from 'next/navigation';
 import {
     MapPin, Navigation, LocateFixed, CloudRain, Sun, X, Send, Share2, Check, ChevronDown, CircleDot,
     Footprints, Lightbulb, Ban, Accessibility, ChevronRight, ShieldCheck, Armchair, ArrowUpRight, Thermometer,
-    AlertTriangle, Phone, MessageCircle, Copy, Volume2, Compass, Bookmark, Route as RouteIcon, ClipboardList, UserRound, SlidersHorizontal, LockKeyhole,
+    AlertTriangle, Phone, MessageCircle, Copy, Volume2, Compass, Bookmark, Route as RouteIcon, ClipboardList, UserRound, SlidersHorizontal, LockKeyhole, Building2, Sparkles,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cityWeatherCell } from '@/lib/comfort';
@@ -33,6 +33,11 @@ import { spotDetails } from '@/lib/shade-display';
 import type { SearchCommand } from '@/lib/planning-dispatch';
 import RouteDetails from '@/components/walking/RouteDetails';
 import PlaceDiscovery from '@/components/walking/PlaceDiscovery';
+import Sidequest, {clearSidequestSession} from '@/components/walking/Sidequest';
+import IndoorExplorer, { type IndoorSelection } from '@/components/walking/IndoorExplorer';
+import { applyDiscoveryData, type DiscoveryCatalogue, type PublishedPlace } from '@/lib/discovery-data';
+import { loadDiscoveryCatalogue, loadPublicPlaces } from '@/lib/discovery-api';
+import { QUEST_STORAGE, TASTE_STORAGE, type QuestOption } from '@/lib/sidequest';
 import WalkingConditions from '@/components/walking/WalkingConditions';
 import JourneyReadiness, { JourneyBarriers } from '@/components/walking/JourneyReadiness';
 import UsualRoutes, { UsualRouteForm } from '@/components/walking/UsualRoutes';
@@ -93,6 +98,7 @@ import RouteComparison, { RouteChecks, RouteCoverage, RouteSun } from '@/compone
 import { photoDescription, type PhotoReading } from '@/lib/photo-hazard';
 import './resident.css';
 import './experience.css';
+import './discovery.css';
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -186,7 +192,7 @@ const minutesOf = (r: RouteResult & { total_min?: number }) => Math.max(1, Math.
 /* Small shared components                                             */
 /* ------------------------------------------------------------------ */
 
-function Sheet({ title, onClose, children, language = 'en' }: { title: string; onClose: () => void; children: ReactNode; language?: ResidentLanguage }) {
+function Sheet({ title, onClose, children, language = 'en', variant }: { title: string; onClose: () => void; children: ReactNode; language?: ResidentLanguage;variant?:'sidequest' }) {
     const dialog = useRef<HTMLDialogElement>(null);
     useEffect(() => {
         const element = dialog.current;
@@ -194,7 +200,7 @@ function Sheet({ title, onClose, children, language = 'en' }: { title: string; o
         return () => element?.close();
     }, []);
     return (
-        <dialog ref={dialog} aria-label={title} className="tg-dialog" onCancel={event => { event.preventDefault(); onClose(); }}
+        <dialog ref={dialog} aria-label={title} className={variant==='sidequest'?'tg-dialog tg-quest-dialog':'tg-dialog'} onCancel={event => { event.preventDefault(); onClose(); }}
             onClick={event => { if (event.currentTarget === event.target) onClose(); }}>
             <div className="tg-dialog-panel">
                 <div className="tg-sheet-handle" aria-hidden />
@@ -229,7 +235,7 @@ function SettingSwitch({ label, hint, checked, onChange, language }: {
 function ResidentPageContent() {
     const searchParams = useSearchParams();
     const router=useRouter();
-    const openingShared = ['destId', 'startLat', 'community', 'shortcut', 'return', 'errands', 'startAsset', 'replan'].some(key => searchParams.has(key));
+    const openingShared = ['destId', 'startLat', 'community', 'shortcut', 'return', 'errands', 'startAsset', 'replan', 'building', 'indoorStart'].some(key => searchParams.has(key));
     const [boot]=useState(()=>{
         try {const collection=readLibrary(localStorage),draft=readWalkDraft(localStorage);const active=draft&&!collection.library.history.some(w=>w.id===draft.id)?draft:null;
             return {collection,draft:active,area:active&&!openingShared?(active.pack.area_id??'elmina'):pilotFromParams(searchParams)};
@@ -290,6 +296,31 @@ function ResidentPageContent() {
     const [shortcutWalk, setShortcutWalk] = useState<CompletedWalk>();
     const [showNearby, setShowNearby] = useState(false);
     const [showDiscovery,setShowDiscovery]=useState(false);
+    const [showSidequest,setShowSidequest]=useState(false);
+    const questStartPicker=useRef(false);
+    const [showIndoor,setShowIndoor]=useState<IndoorSelection|null>(()=>{
+        const building=searchParams.get('building');
+        if(!building||building.length>150)return null;
+        const start=searchParams.get('indoorStart'),point=searchParams.get('indoorPoint');
+        return {building,...(start&&start.length<=150?{start}:{}),...(point&&point.length<=150?{point}:{})};
+    });
+    const [approachPlace,setApproachPlace]=useState<WalkingAsset|null>(null);
+    const [questDistance,setQuestDistance]=useState<number|undefined>();
+    const [catalogueLoad,setCatalogueLoad]=useState<{data:DiscoveryCatalogue|null;ready:boolean}>({data:null,ready:false});
+    const [publicPlaces,setPublicPlaces]=useState<{dataset_id:string|null;places:PublishedPlace[]}>({dataset_id:null,places:[]});
+    const catalogue=useMemo(()=>catalogueLoad.data?.dataset_id===sourceWalkingData?.dataset_id?catalogueLoad.data:
+        area==='elmina'&&catalogueLoad.data?.counts.places===0&&sourceWalkingData?.dataset_id?{...catalogueLoad.data,dataset_id:sourceWalkingData.dataset_id}:null,
+        [area,catalogueLoad.data,sourceWalkingData?.dataset_id]);
+    useEffect(()=>{
+        const controller=new AbortController();
+        loadDiscoveryCatalogue(area,controller.signal).then(value=>{if(!controller.signal.aborted)setCatalogueLoad({data:value,ready:true});})
+            .catch(()=>{if(!controller.signal.aborted)setCatalogueLoad({data:null,ready:true});});
+        const refresh=()=>loadPublicPlaces(area,controller.signal).then(value=>{if(!controller.signal.aborted)setPublicPlaces(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value);})
+            .catch(()=>{if(!controller.signal.aborted)setPublicPlaces(previous=>previous.dataset_id===null?previous:{dataset_id:null,places:[]});});
+        if(!IS_PAGES_PREVIEW)void refresh();
+        const timer=IS_PAGES_PREVIEW?null:window.setInterval(refresh,60000);
+        return ()=>{controller.abort();if(timer!==null)window.clearInterval(timer);};
+    },[area]);
     const [showTransit,setShowTransit]=useState(false);
     const [showFacilities,setShowFacilities]=useState(false);
     const [showWeather,setShowWeather]=useState(false);
@@ -562,8 +593,9 @@ function ResidentPageContent() {
     const nearbyWeatherWarning = warningFeed?.warnings.some(warning => warning.mentions_area && warning.valid_to > planningNow);
     const fixedIds = useMemo(() => new Set(reports.filter(report => report.status === 'fixed').map(report => String(report.id))), [reports]);
     const walkingData = useMemo(() => sourceWalkingData
-        ? withPersonalUpdates(sourceWalkingData, library.updates.filter(update => !update.report_id || !fixedIds.has(update.report_id)), planningNow) : null,
-        [sourceWalkingData, library.updates, fixedIds, planningNow]);
+        ? applyDiscoveryData(withPersonalUpdates(sourceWalkingData, library.updates.filter(update => !update.report_id || !fixedIds.has(update.report_id)), planningNow),
+            catalogue,publicPlaces.dataset_id===sourceWalkingData.dataset_id?publicPlaces.places:[]) : null,
+        [sourceWalkingData, library.updates, fixedIds, planningNow,catalogue,publicPlaces]);
     const slot: TimeSlot = slotForHour(malaysiaHour(planningTime));
     const isNight = slot === 'night';
     const graph = useMemo(() => buildGraph(nodes, edges), [nodes, edges]);
@@ -591,7 +623,7 @@ function ResidentPageContent() {
     },[walkingData,area,graph,userCoords,startAssetId]);
     const forecast = forecastAt(weather, planningTime);
     const tripNeeds = useMemo(() => budgetOverride === null ? needs : { ...needs, budget_min: budgetOverride }, [needs, budgetOverride]);
-    const toolRequest = useMemo(() => ({ origin: userCoords, profile, needs: tripNeeds, departure_at: planningTime, start_asset_id: startAssetId }), [userCoords, profile, tripNeeds, planningTime,startAssetId]);
+    const toolRequest = useMemo(() => ({ origin: userCoords, profile, needs: tripNeeds, departure_at: planningTime, start_asset_id: startAssetId, max_distance_m:questDistance }), [userCoords, profile, tripNeeds, planningTime,startAssetId,questDistance]);
     const remoteRoutineFeeds=useRoutineFeeds(library.packs,area,library.packs.some(pack=>pack.routine?.enabled),routineRefresh);
     const routineFeeds=useMemo<Partial<Record<PilotId,RoutineFeed>>>(()=>{
         const feeds:Partial<Record<PilotId,RoutineFeed>>={
@@ -608,8 +640,8 @@ function ResidentPageContent() {
     },[remoteRoutineFeeds,walkingData,conditionFetchedAt,area,edges,hazards,reports,communityRoutes,conditionUnavailable,deviceHazards]);
     const routineAttention=useMemo(()=>library.packs.filter(pack=>pack.routine?.enabled &&
         inspectRoutine(pack,routineFeeds[pack.area_id??'elmina'],planningNow).changes.length>0).length,[library.packs,routineFeeds,planningNow]);
-    const planningSnapshot = useMemo(() => walkingData && nodes.length ? { nodes, edges, walking: walkingData, hazards, shade: shadeData, weather } : null,
-        [nodes, edges, walkingData, hazards, shadeData, weather]);
+    const planningSnapshot = useMemo(() => catalogueLoad.ready && walkingData && nodes.length ? { nodes, edges, walking: walkingData, hazards, shade: shadeData, weather } : null,
+        [nodes, edges, walkingData, hazards, shadeData, weather,catalogueLoad.ready]);
     const selectedCommunity = communityRoutes.find(route => route.id === communityId);
     const journeyCommand: SearchCommand | null = step !== 'route' ? null : errands
         ? {type:'errands',input:toolRequest,errands,feels_like:forecast?.feels_like_c}
@@ -722,6 +754,7 @@ function ResidentPageContent() {
         setGroupMembers([]); setGroupBase(null);
     }
     function chooseDest(id: string) {
+        setApproachPlace(null);setQuestDistance(undefined);
         if (step !== 'where' && (id !== destId || returning || communityId || errands)) { setBudgetOverride(null); setTripProfile(null); clearGroup(); }
         setErrands(null); setRoutineEditId(null);
         setCommunityId(null);
@@ -776,6 +809,10 @@ function ResidentPageContent() {
         buzz();
     }
 
+    function closeStartPicker(){
+        setShowStartPicker(false);
+        if(questStartPicker.current){questStartPicker.current=false;setShowSidequest(true);}
+    }
     function handleGetLocation() {
         setGeoMsg(null);
         if (!('geolocation' in navigator)) {
@@ -796,7 +833,7 @@ function ResidentPageContent() {
                 setUserCoords(coords); setStartAssetId(undefined);
                 setMapFocus(undefined);
                 setUsingGPS(true);
-                setShowStartPicker(false);
+                closeStartPicker();
             },
             () => {
                 setGeoBusy(false);
@@ -813,11 +850,11 @@ function ResidentPageContent() {
         setUsingGPS(false);
         setGeoMsg(null);
         setMapFocus(undefined);
-        setShowStartPicker(false);
+        closeStartPicker();
         buzz();
     }
 
-    function selectCommunity(route: CommunityRoute) {
+    function selectCommunity(route: CommunityRoute) { setQuestDistance(undefined);
         if (!route.path) return;
         if (step !== 'where') { setTripProfile(null); setBudgetOverride(null); clearGroup(); }
         setErrands(null); setStartAssetId(undefined); setRoutineEditId(null);
@@ -882,7 +919,7 @@ function ResidentPageContent() {
         if (!libraryRef.current.history.some(w => w.id === id)) return false;
         return changeLibrary({ ...libraryRef.current, history: libraryRef.current.history.map(w => w.id === id ? { ...w, feedback } : w) });
     }
-    function planReturn(minutes: number) { setShowFacilities(false);setRoutePanel('routes'); if (step !== 'where') {setTripProfile(null);clearGroup();} setErrands(null);setRoutineEditId(null);setCommunityId(null); setReturning(true); setBudgetOverride(minutes); setEntranceId(''); setChosenMode(null); setStep('route'); setView('plan'); setPanelMinimized(false); }
+    function planReturn(minutes: number) { setQuestDistance(undefined); setShowFacilities(false);setRoutePanel('routes'); if (step !== 'where') {setTripProfile(null);clearGroup();} setErrands(null);setRoutineEditId(null);setCommunityId(null); setReturning(true); setBudgetOverride(minutes); setEntranceId(''); setChosenMode(null); setStep('route'); setView('plan'); setPanelMinimized(false); }
     function focusWalkPoint(point: [number, number]) { if(panelState==='full')setPanelState('open');setMapFocus(point); requestAnimationFrame(()=>document.querySelector('.tg-map')?.scrollIntoView({block:'center',behavior:prefs.reduceMotion?'auto':'smooth'})); }
     function chooseFacility(asset: WalkingAsset) { setShowFacilities(false);setRoutePanel('routes'); chooseDest(asset.external_id || asset.id); setStep('route'); setView('plan'); setPanelMinimized(false); }
     function replanPack(pack: WalkPack) {
@@ -893,13 +930,14 @@ function ResidentPageContent() {
         clearGroup(); setErrands(errandRequestFromRoute(pack.route)); setStartAssetId(pack.route.start_asset_id); setRoutineEditId(pack.routine?pack.id:null);
         setCommunityId(pack.route.community_id ?? null);
         initialOriginUsed.current=true; setUserCoords(pack.origin); setUsingGPS(false);
-        setBudgetOverride(pack.needs.budget_min);
+        setBudgetOverride(pack.needs.budget_min);setQuestDistance(undefined);
         setTripProfile(normaliseWalkingSettings(pack.profile, { ...pack.needs, budget_min: deviceProfile.settings.needs.budget_min }));
         setMapFocus(undefined);
         setExactDestination(pack.route.destination.name);
         setReturning(!!pack.route.return_walk); setDestId(pack.route.destination.external_id || pack.route.destination.id); setEntranceId(pack.route.return_walk || pack.route.errand_stops ? '' : pack.route.entrance.id);
         setDeparture(new Date().toISOString()); setChosenMode(null); setStep('route'); setView('plan'); setPanelMinimized(false); setReloadVersion(v => v + 1); }
     function planErrandJourney(request:ErrandRequest,budget:number) {
+        setApproachPlace(null);setQuestDistance(undefined);
         setRoutePanel('routes');setErrands(request);setBudgetOverride(budget);setReturning(false);setCommunityId(null);setEntranceId('');setChosenMode('direct');
         setMapFocus(undefined);setStep('route');setView('plan');setShowErrands(false);setPanelMinimized(false);
     }
@@ -1217,7 +1255,29 @@ function ResidentPageContent() {
         : loadingDb ? configuration.origin_label : t('Your chosen starting point');
     const availableStarts = showStartPicker ? startPoints.filter(point => startName(point).toLowerCase().includes(startQuery.trim().toLowerCase())) : [];
 
-    function selectSearchResult(place: WalkingAsset) {
+    function openIndoorFor(place?:WalkingAsset) {
+        const building=place&&catalogue?.buildings.find(b=>b.id===place.properties.discovery_building||b.asset_id===place.id||b.points.some(p=>p.asset_id===place.id));
+        const point=building?.points.find(p=>p.asset_id===place?.id&&p.kind==='place');
+        setShowIndoor(building?{building:building.id,point:point?.id}:place?{unmapped:place}:{});
+        setShowDiscovery(false);setShowFacilities(false);setShowTransit(false);setShowNearby(false);setShowSidequest(false);setSearchOpen(false);
+    }
+    function acceptQuest(option:QuestOption,settings:WalkingSettings,members?:WalkingSettings[]) {
+        setShowSidequest(false);
+        if(option.indoor) {
+            setShowIndoor({building:option.indoor.building_id,point:option.indoor.point_id,start:'outside',autoPlan:true});
+        } else if(option.errands) {
+            planErrandJourney(option.errands,settings.needs.budget_min);
+        } else {
+            selectSearchResult(option.route_destination,true);
+            setEntranceId(option.route.entrance.id);
+            setChosenMode(option.route.mode);
+            if(option.approach_only)setApproachPlace(option.destination);
+        }
+        if(members?.length){setGroupBase(activeWalkingSettings);setGroupMembers(members);}else clearGroup();
+        setTripProfile(settings);setBudgetOverride(settings.needs.budget_min);setQuestDistance(option.distance_limit_m);
+    }
+    function selectSearchResult(place: WalkingAsset,bypassIndoor=false) {
+        if(!bypassIndoor&&place.properties.discovery_indoor_required===true){openIndoorFor(place);return;}
         setShowDiscovery(false);setShowTransit(false);setShowFacilities(false);setRoutePanel('routes');setSearchIndex(-1);
         chooseDest(place.external_id || place.id);
         setReturning(false);
@@ -1248,7 +1308,7 @@ function ResidentPageContent() {
             setLibraryMessage(t('This place is no longer available in the current map.'));
             return;
         }
-        setTripProfile(null); clearGroup();setBudgetOverride(null); setDeparture(null); setPlanningNow(new Date().toISOString());
+        setTripProfile(null); clearGroup();setBudgetOverride(null);setQuestDistance(undefined); setDeparture(null); setPlanningNow(new Date().toISOString());
         if (asset) selectSearchResult(asset);
         else {
             // Keep the selected start while current map data is still loading.
@@ -1278,6 +1338,7 @@ function ResidentPageContent() {
                 {[...new Set([...WALK_BUDGETS, tripNeeds.budget_min])].sort((a,b) => a-b).map(n => <option key={n} value={n}>{n} min</option>)}
             </select>
         </label>
+        {questDistance&&<div className="tg-profile-inline tg-note"><div><strong>{t('Sidequest walking limit')}</strong><p>{questDistance} m</p></div><button type="button" className="tg-text-action" onClick={()=>{setQuestDistance(undefined);setChosenMode(null);}}>{t('Remove distance limit')}</button></div>}
     </div>;
 
     function chooseExploreTask(task:ExploreTask) {
@@ -1286,6 +1347,7 @@ function ResidentPageContent() {
         else if(task==='errands')setShowErrands(true);
         else if(task==='guides'){setShortcutWalk(undefined);setShowCommunity(true);}
         else if(task==='transit')setShowTransit(true);
+        else if(task==='sidequest')setShowSidequest(true);
     }
     const localPlaces = <PlaceDiscovery snapshot={planningSnapshot} request={toolRequest} budget={tripNeeds.budget_min}
         warning={!!nearbyWeatherWarning} onChoose={(asset,requirements,mode)=>{
@@ -1299,12 +1361,14 @@ function ResidentPageContent() {
     const quickUpdate = <QuickConditionUpdate area={area} dataset={walkingData?.dataset_id} edges={edges.filter(e => activeRoute?.edge_ids.includes(e.id))} facilities={walkingData?.assets ?? []} onSave={saveUpdate} onShare={shareUpdate} />;
     const routeReady = Boolean(activeRoute && !loadingDb && !journeySearch.pending);
     const choosingRoute = view === 'plan' && step === 'route';
-    const noRoute = choosingRoute && !activeRoute && !loadingDb && !journeySearch.pending;
+    const noRoute = choosingRoute && catalogueLoad.ready && !activeRoute && !loadingDb && !journeySearch.pending;
     const routeIssue = plan?.issue;
     const failureMessage = plan?.reasons[0] ?? (journeySearch.error || (communityId
         ? 'This community route is unavailable for planning. Check its status in Community routes.'
         : 'Choose a mapped place to plan a trip.'));
     function routeRecovery() {
+        if(destination?.properties.discovery_indoor_required===true)return {label:t('View indoor map'),run:()=>openIndoorFor(destination)};
+        if (questDistance&&(routeIssue?.kind==='distance'||plan?.reasons[0]?.includes('walking limit')))return {label:t('Review distance limit'),run:()=>{setRoutePanel('settings');setPanelMinimized(false);}};
         if (routeIssue?.kind === 'budget') {
             const budget = routeIssue.suggested_min;
             return { label: `${t('Try with')} ${budget} min`, run: () => setBudgetOverride(budget) };
@@ -1324,6 +1388,7 @@ function ResidentPageContent() {
     }
     const failureAction = noRoute ? routeRecovery() : null;
     function closeRouteOptions() {
+        setApproachPlace(null);setQuestDistance(undefined);
         setCommunityId(null);setStep('where');setReturning(false);setErrands(null);setRoutineEditId(null);
         setBudgetOverride(null);setTripProfile(null);clearGroup();setChosenMode(null);setPanelMinimized(true);setRoutePanel('routes');
     }
@@ -1384,7 +1449,7 @@ function ResidentPageContent() {
                                 {searchResults.map((place,index) => <li key={place.id} role="presentation">
                                     <button type="button" role="option" id={'place-option-'+place.id} aria-selected={index===searchIndex} tabIndex={-1}
                                         onPointerDown={event=>{if(event.pointerType==='mouse')event.preventDefault();}} onClick={() => selectSearchResult(place)}>
-                                        <span className="tg-search-result-icon"><MapPin size={18} aria-hidden /></span><span className="tg-search-result-name">{residentPlaceName(place)}{area==='kuala-lumpur'&&<small className="tg-city-search-note">{t(connectedPlaces.has(place.id)?'Same mapped network · access checks needed':'Check the walking connection from your start')}</small>}</span><ArrowUpRight size={16} aria-hidden/>
+                                        <span className="tg-search-result-icon"><MapPin size={18} aria-hidden /></span><span className="tg-search-result-name">{residentPlaceName(place)}{place.properties.discovery_indoor_required===true?<small className="tg-city-search-note">{[place.properties.discovery_building_name,place.properties.discovery_floor_label,place.properties.discovery_unit].filter(Boolean).join(' · ')||t('Inside buildings')} · {t('View indoor map')}</small>:area==='kuala-lumpur'&&<small className="tg-city-search-note">{t(connectedPlaces.has(place.id)?'Same mapped network · access checks needed':'Check the walking connection from your start')}</small>}</span><ArrowUpRight size={16} aria-hidden/>
                                     </button>
                                 </li>)}
                             </ul>
@@ -1443,6 +1508,7 @@ function ResidentPageContent() {
                     onNeighbourhoodStart={view==='walk'?undefined:id=>{const point=startPoints.find(p=>p.id===id);if(point){chooseStart(point);setView('plan');setStep('where');}}}
                     fitLabel={t(activeRoute?'Whole route':'Recenter')}
                     onNearby={walkingData && !pickingHazard ? () => setShowNearby(true) : undefined}
+                    onIndoor={view==='plan'&&!pickingHazard&&catalogueLoad.ready?()=>openIndoorFor():undefined}
                     liveLocation={livePoint ?? undefined}
                     selectedLocation={showReportModal ? reportPoint ?? undefined : undefined}
                     onLocationSelect={pickingHazard ? chooseReportPoint : undefined}
@@ -1504,7 +1570,7 @@ function ResidentPageContent() {
                     {view==='saved'&&<header className="tg-saved-heading"><span className="tg-kicker"><LockKeyhole size={15} aria-hidden/>{t('On this device')}</span><h1>{t('Saved journeys')}</h1><p>{t('Review familiar walks and keep useful routes for later.')}</p></header>}
                     {view === 'saved' && <UsualRoutes packs={library.packs} feeds={routineFeeds} now={planningNow} language={language} onMonitor={monitorUsualRoute}
                         onReplan={replanPack} onRefresh={()=>{setReloadVersion(v=>v+1);setRoutineRefresh(v=>v+1);}}
-                        onPlan={()=>{setView('plan');setStep('where');clearGroup();setTripProfile(null);setBudgetOverride(null);setErrands(null);setCommunityId(null);setReturning(false);setChosenMode(null);setRoutineEditId(null);setPanelMinimized(false);}}/>}
+                        onPlan={()=>{setView('plan');setStep('where');clearGroup();setTripProfile(null);setBudgetOverride(null);setQuestDistance(undefined);setErrands(null);setCommunityId(null);setReturning(false);setChosenMode(null);setRoutineEditId(null);setPanelMinimized(false);}}/>}
                     {view === 'saved' && <SavedWalks library={library} profile={deviceProfile.settings.profile} pace={deviceProfile.settings.needs.speed_mps} area={area} reports={reports} onChange={changeLibrary} onReplan={replanPack} onFeedback={saveFeedback}
                         onUsePace={useSavedWalkingPace} onShare={shareUpdate} />}
                     {view === 'profile' && <WalkingProfilePanel profile={deviceProfile} language={language}
@@ -1527,6 +1593,9 @@ function ResidentPageContent() {
                             </div> : <p className="tg-note">{t(loadingDb?'Loading mapped places…':'No places yet')}</p>}
                             <ReturnWalkCard language={language} ready={Boolean(walkingData)} onReturn={planReturn}/>
                             <div className="tg-explore-links">
+                                <button type="button" className="tg-featured-link" onClick={()=>openIndoorFor()} disabled={!catalogueLoad.ready}>
+                                    <span className="tg-featured-icon" data-tone="blue"><Building2 size={21} aria-hidden/></span><span><strong>{t('Indoor maps')}</strong><small>{t('Find shops and building levels')}</small></span><ChevronRight size={18} aria-hidden/>
+                                </button>
                                 <button type="button" className="tg-featured-link" onClick={()=>setShowFacilities(true)} disabled={!walkingData}>
                                     <span className="tg-featured-icon"><Armchair size={21} aria-hidden/></span><span><strong>{t('Find a facility')}</strong><small>{t('Verified rest and facilities')}</small></span><ChevronRight size={18} aria-hidden/>
                                 </button>
@@ -1558,6 +1627,8 @@ function ResidentPageContent() {
                                 {plan?.reasons.slice(1).map(reason=><p key={reason}>{reason}</p>)}
                                 {failureAction&&<button type="button" className="tg-btn" onClick={failureAction.run}>{failureAction.label}<ChevronRight size={16} aria-hidden/></button>}
                             </div>}
+                            {approachPlace&&<div className="tg-indoor-callout"><Building2 size={20} aria-hidden/><div><strong>{approachPlace.name}</strong><p>{t('Route ends at the building. The shop connection is not confirmed.')}</p><button className="tg-text-action" type="button" onClick={()=>openIndoorFor(approachPlace)}>{t('View indoor map')} <ChevronRight size={16} aria-hidden/></button></div></div>}
+                            {!approachPlace&&destination&&catalogue?.buildings.some(b=>b.asset_id===destination.id)&&<button type="button" className="tg-featured-link" onClick={()=>openIndoorFor(destination)}><Building2 size={20} aria-hidden/>{t('View indoor map')}<ChevronRight size={17} aria-hidden/></button>}
                             {routePanel==='routes'&&<>
                                 {noRoute&&<JourneyBarriers barriers={plan?.barriers??[]} onCheck={openRouteCheck} onFocus={focusWalkPoint}/>}
                                 {errands&&noRoute&&<button type="button" className="tg-btn" onClick={()=>setShowErrands(true)}>Edit stops and time budget</button>}
@@ -1639,7 +1710,7 @@ function ResidentPageContent() {
                         onShareShortcut={walkingData?.dataset_id ? walk => { setShortcutWalk(walk); setShowCommunity(true); } : undefined}
                         panelControl={!pickingHazard && <PanelGrip state={panelState} language={language} controls="walk-recording-controls"
                             openLabel={activeWalkReports.length ? 'Conditions changed' : 'Walk controls'} onChange={setPanelState} />}
-                        onNewWalk={() => { setWalkSession(null); setLivePoint(null); setBudgetOverride(null); setTripProfile(null); clearGroup(); setErrands(null);setRoutineEditId(null); setView('plan'); setStep('where'); setPanelMinimized(true); }}>
+                        onNewWalk={() => { setWalkSession(null); setLivePoint(null); setBudgetOverride(null);setQuestDistance(undefined); setTripProfile(null); clearGroup(); setErrands(null);setRoutineEditId(null); setView('plan'); setStep('where'); setPanelMinimized(true); }}>
                         {activeWalkReports.length > 0 && <div role="status" className="tg-note tg-warnbox">
                             <p className="font-bold">{t('Conditions changed')}</p>
                             <ul className="list-disc pl-5">{activeWalkReports.map(report => <li key={report.id}>{report.location_name} · {report.description}</li>)}</ul>
@@ -1721,6 +1792,7 @@ function ResidentPageContent() {
                     <p className="tg-small">{t('Visit summaries come from arrivals you confirm. Remove a walk in Saved to remove its contribution, or hide the summaries on this device.')}</p>
                     <button type="button" className="tg-btn" onClick={() => { setShowProfilePrivacy(false); setView('saved'); }}>{t('View history')}</button>
                     <p className="tg-small">{t('Resetting does not delete walks, shortcuts or reports you have already saved or submitted.')}</p>
+                    <button type="button" className="tg-btn" onClick={()=>{try{localStorage.removeItem(QUEST_STORAGE);localStorage.removeItem(TASTE_STORAGE);clearSidequestSession();setProfileMessage('Sidequest preferences cleared.');}catch{setProfileMessage('Device storage is unavailable.');}}}>{t('Clear Sidequest preferences')}</button>
                     <button type="button" className="tg-btn tg-btn-outline" onClick={resetWalkingProfile}>{t('Reset walking profile')}</button>
                 </div>
             </Sheet>}
@@ -1735,8 +1807,18 @@ function ResidentPageContent() {
                     onShared={() => setCommunityVersion(value => value + 1)} />
             </Sheet>}
 
+            {showSidequest&&<Sheet title={t('Sidequest')} language={language} variant="sidequest" onClose={()=>setShowSidequest(false)}>
+                <Sidequest snapshot={planningSnapshot} base={toolRequest} catalogue={catalogue} language={language} originLabel={originLabel} warning={!!nearbyWeatherWarning} onChoose={acceptQuest} onReport={asset=>{setShowSidequest(false);openAssetReport(asset);}} onChangeStart={()=>{questStartPicker.current=true;setShowSidequest(false);setStartQuery('');setShowStartPicker(true);}}/>
+            </Sheet>}
+            {showIndoor&&<Sheet title={t('Indoor maps')} language={language} onClose={()=>setShowIndoor(null)}>
+                {!catalogueLoad.ready||!walkingData?<p className="tg-note" role="status">{t('Loading mapped places…')}</p>:<IndoorExplorer key={showIndoor.building??showIndoor.unmapped?.id??'browse'}
+                    catalogue={catalogue} snapshot={planningSnapshot} base={toolRequest} initial={showIndoor} originLabel={originLabel} language={language}
+                    onPlanOutside={(asset,entry)=>{setShowIndoor(null);selectSearchResult(asset,true);setEntranceId(entry??'');}}
+                    onReport={asset=>{setShowIndoor(null);openAssetReport(asset);}} onClearInitial={()=>setShowIndoor({})}/>}
+            </Sheet>}
             {showDiscovery && <Sheet title={t('Find places and comfort')} language={language} onClose={()=>setShowDiscovery(false)}>
-                {localPlaces}
+                <div className="tg-stack"><button type="button" className="tg-featured-link" onClick={()=>{setShowDiscovery(false);setShowSidequest(true);}}><span className="tg-featured-icon" data-tone="purple"><Sparkles size={22} aria-hidden/></span><span><strong>{t('Sidequest')}</strong><small>{t('Discover a different nearby place')}</small></span><ChevronRight size={18} aria-hidden/></button>
+                    <button type="button" className="tg-featured-link" onClick={()=>openIndoorFor()}><span className="tg-featured-icon" data-tone="blue"><Building2 size={21} aria-hidden/></span><span><strong>{t('Indoor maps')}</strong><small>{t('Find shops and building levels')}</small></span><ChevronRight size={18} aria-hidden/></button>{localPlaces}</div>
             </Sheet>}
             {showTransit&&pilotData&&<Sheet title={t('Transit access')} language={language} onClose={()=>setShowTransit(false)}>
                 <TransitNearby context={pilotData} assets={walkingData?.assets??[]} origin={transitCentre} at={planningTime}
@@ -1762,7 +1844,7 @@ function ResidentPageContent() {
             </Sheet>}
 
             {showStartPicker && (
-                <Sheet title={t('Choose a starting point')} onClose={() => setShowStartPicker(false)} language={language}>
+                <Sheet title={t('Choose a starting point')} onClose={closeStartPicker} language={language}>
                     <div className="tg-stack">
                         <button type="button" className="tg-btn" onClick={handleGetLocation} disabled={geoBusy}>
                             <LocateFixed size={19} aria-hidden />{t(geoBusy ? 'Finding your location…' : 'Use my location')}

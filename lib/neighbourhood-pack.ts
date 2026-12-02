@@ -77,7 +77,7 @@ export function validateNeighbourhoodPack(value:unknown,entry:NeighbourhoodEntry
 }
 export function neighbourhoodDestinations(assets:WalkingAsset[]){
     const reachable=new Set(assets.filter(a=>a.edge_id!==null).map(a=>a.parent_id??a.id));
-    return assets.filter(a=>a.kind!=='entrance'&&reachable.has(a.id)).sort((a,b)=>a.name.localeCompare(b.name));
+    return assets.filter(a=>a.kind!=='entrance'&&a.properties.discovery_indoor_required!==true&&reachable.has(a.id)).sort((a,b)=>a.name.localeCompare(b.name));
 }
 
 /** Only reports explicitly associated with this exact source graph and still
