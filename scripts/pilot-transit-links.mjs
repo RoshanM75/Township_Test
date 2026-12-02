@@ -1,4 +1,5 @@
 import { metres, projectPoint } from '../lib/walking-geometry.ts';
+import { SpatialGrid, geometryBounds, padBounds } from '../lib/spatial-grid.ts';
 
 function normal(value) {
     return String(value ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -7,27 +8,26 @@ function normal(value) {
 export function connectTransitStops(stops, assets, edges) {
     const accessPoints = new Set(assets.filter(a => a.kind === 'entrance' && a.edge_id !== null).map(a => a.parent_id));
     const mappedStations = assets.filter(a => a.kind === 'transit' && accessPoints.has(a.id));
-    const ground = edges.filter(e => !e.has_steps && !['corridor', 'steps'].includes(e.kind)
-        && ['', '0'].includes(e.layer ?? '') && ['', '0'].includes(e.level ?? '')
-        && (!e.bridge || e.bridge === 'no') && (!e.tunnel || e.tunnel === 'no')).map(e => {
-        const lng = e.geometry.map(p => p[0]), lat = e.geometry.map(p => p[1]);
-        return { edge: e, bounds: [Math.min(...lng), Math.min(...lat), Math.max(...lng), Math.max(...lat)] };
-    });
+    // Full city PBFs can contain many more segments. Index the same
+    // eligible ground geometry instead of scanning it for every bus stop.
+    const padding=.00012,ground=new SpatialGrid(.0025),stationCodes=new Map();
+    for(const edge of edges)if(!edge.has_steps&&!['corridor','steps'].includes(edge.kind)&&
+        ['', '0'].includes(edge.layer??'')&&['','0'].includes(edge.level??'')&&(!edge.bridge||edge.bridge==='no')&&(!edge.tunnel||edge.tunnel==='no'))
+        ground.add(edge,padBounds(geometryBounds(edge.geometry),padding));
+    for(const a of mappedStations)for(const ref of new Set(String(a.properties.station_ref??'').split(';').map(normal).filter(Boolean))){
+        const list=stationCodes.get(ref)??[];list.push(a);stationCodes.set(ref,list);
+    }
     return stops.map(stop => {
         const { walking_asset_id: oldLink, approach: oldApproach, ...place } = stop;
         // Recompute links when a walking snapshot or its entrance associations change.
         void oldLink; void oldApproach;
         const code = normal(stop.code || stop.id.split(':').at(-1));
         const point = [stop.lng, stop.lat];
-        const exact = mappedStations.filter(a => String(a.properties.station_ref ?? '').split(';').some(ref => code && normal(ref) === code)
-            && metres([a.lng, a.lat], point) < 300);
+        const exact = (stationCodes.get(code)??[]).filter(a=>metres([a.lng,a.lat],point)<300);
         if (exact.length === 1) return { ...place, walking_asset_id: exact[0].id };
         if (['rapid-rail-kl'].includes(stop.agency) || stop.location_type !== '0') return place;
         let closest;
-        const padding = .00012;
-        for (const { edge, bounds } of ground) {
-            if (point[0] < bounds[0] - padding || point[0] > bounds[2] + padding ||
-                point[1] < bounds[1] - padding || point[1] > bounds[3] + padding) continue;
+        for (const edge of ground.query([stop.lat,stop.lng,stop.lat,stop.lng])) {
             const projection = projectPoint(edge.geometry, point);
             if (projection.distance <= 8 && (!closest || projection.distance < closest.distance)) {
                 closest = { ...projection, edge: edge.id };

@@ -15,3 +15,5 @@ for(const name of [...worker,...extra]){
     await writeFile(new URL(`${name}.js`,offline),browserCode);
 }
 console.log('The pedestrian planning workers are ready. They run locally and make no network requests.');
+
+await import('./build-osm-clipper.mjs');

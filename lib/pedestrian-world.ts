@@ -29,12 +29,18 @@ export interface WorldWay {
 export interface WorldSource {
     id:string;name:string;url:string;license:string;records:number;data_at?:string;sha256?:string;attribution?:string;note?:string;
 }
+export interface MappedCrossingEndpoints {
+    has_kerb_ramp?:boolean;has_tactile?:boolean;audible_signal?:boolean;
+    references:string[];source_dates:string[];
+}
 export interface PedestrianWorld {
     version:1; area:PilotId;
     geometry:Record<string,number>;heightCounts:Record<string,number>;
     shade:{buildings:number;crowns:number}; gaps:Record<string,number>; sources:WorldSource[];
     ways:Record<string,WorldWay>;
+    datasetId?:string; osmRelease?:string;
     shadeDatasetId?:string; shadeModelDate?:string;
+    crossingDatasetId?:string; crossingEndpoints?:Record<string,MappedCrossingEndpoints>;
     shadeByEdge?:Record<string,{shade_morning?:number;shade_midday?:number;shade_afternoon?:number}>;
 }
 export function mapLevelMatches(level:MapLevel,group?:string,floors?:string){
@@ -47,6 +53,9 @@ export function worldLevels(world:PedestrianWorld){return [...new Set(Object.val
 /** Match by OSM way identity; representative sun samples additionally require
  * the exact source graph fingerprint. Reviewer records are applied afterwards. */
 export function enrichWorldEdges(edges:PathEdge[],world:PedestrianWorld,datasetId?:string):PathEdge[]{
+    // A refreshed regional model must never annotate an older database's
+    // path or asset IDs, even when some OSM references remain unchanged.
+    if(world.datasetId&&world.datasetId!==datasetId)return edges;
     const sharedShade=!!datasetId&&datasetId===world.shadeDatasetId;
     return edges.map(edge=>{
         const w=world.ways[String(edge.osm_way_id)], samples=world.shadeByEdge?.[edge.id];
@@ -60,6 +69,12 @@ export function enrichWorldEdges(edges:PathEdge[],world:PedestrianWorld,datasetI
             mapped.audible_signal=edge.audible_signal??w.audible??null;
             // A single mapped kerb does not prove both ends of a crossing.
             if(edge.is_crossing&&w.kerb===false)mapped.has_kerb_ramp=edge.has_kerb_ramp??false;
+        }
+        const endpoints=datasetId&&datasetId===world.crossingDatasetId?world.crossingEndpoints?.[edge.id]:undefined;
+        if(endpoints){
+            mapped.mapped_crossing_endpoints=endpoints;
+            for(const field of ['has_kerb_ramp','has_tactile','audible_signal'] as const)
+                if(endpoints[field]!==undefined)mapped[field]=endpoints[field];
         }
         if(sharedShade&&edge.shade_source!=='audited'){
             mapped.shared_shade=true;

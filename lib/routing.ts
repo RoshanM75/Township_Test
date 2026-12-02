@@ -1,4 +1,4 @@
-import { separateExplicitLevels, type WorldWay } from './pedestrian-world.ts';
+import { separateExplicitLevels, type WorldWay, type MappedCrossingEndpoints } from './pedestrian-world.ts';
 /**
  * AksesMy routing engine.
  *
@@ -24,6 +24,7 @@ export interface PathNode {
 
 export interface PathEdge {
     world?: WorldWay;
+    mapped_crossing_endpoints?:MappedCrossingEndpoints;
     shared_shade?: boolean;
     path_opening_hours?: string;
     tactile_continuous?: boolean;

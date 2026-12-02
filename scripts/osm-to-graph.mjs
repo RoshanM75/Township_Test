@@ -71,7 +71,16 @@ const ways = (raw.elements || []).filter((el) => {
 // ---------------------------------------------------------------- break nodes
 const usage = new Map();
 for (const w of ways) for (const id of w.nodes) usage.set(id, (usage.get(id) || 0) + 1);
-const isBreak = (w, i) => i === 0 || i === w.nodes.length - 1 || usage.get(w.nodes[i]) > 1;
+const taggedNodes = cityMode ? new Map((raw.elements || []).filter(n=>n.type==='node'&&n.tags).map(n=>[n.id,n.tags])) : new Map();
+const blockedNode=new Set([...taggedNodes].filter(([,t])=>
+    t.foot==='no'||t.locked==='yes'||(['no','private','permit'].includes(t.access)&&!PUBLIC_FOOT_ACCESS.has(t.foot))||
+    (['wall','fence','block'].includes(t.barrier)&&!PUBLIC_FOOT_ACCESS.has(t.foot))).map(([id])=>id));
+const isBreak = (w, i) => {
+    const id=w.nodes[i],tags=taggedNodes.get(id);
+    return i===0||i===w.nodes.length-1||usage.get(id)>1||
+        !!(tags&&(tags.entrance||tags.door||tags.barrier||tags.kerb||tags.highway==='crossing'||tags.highway==='traffic_signals'))||
+        blockedNode.has(w.nodes[i-1])||blockedNode.has(w.nodes[i+1]);
+};
 
 // ---------------------------------------------------------------- split into edges
 const nodes = new Map();
@@ -125,7 +134,7 @@ for (const w of ways) {
     const toId = w.nodes[i];
     nodes.set(fromId, { id: fromId, lat: w.geometry[startIdx].lat, lng: w.geometry[startIdx].lon });
     nodes.set(toId, { id: toId, lat: w.geometry[i].lat, lng: w.geometry[i].lon });
-    if (len > 0) {
+    if (len > 0 && !blockedNode.has(fromId) && !blockedNode.has(toId)) {
       edges.push({
         osm_way_id: w.id, part: part++, name: w.tags.name ?? null,
         from_node: fromId, to_node: toId,
@@ -142,7 +151,8 @@ edges.sort((a, b) => a.osm_way_id - b.osm_way_id || a.part - b.part);
 edges.forEach((e, i) => { e.id = i + 1; delete e.part; });
 
 // ---------------------------------------------------------------- outputs
-const nodeList = [...nodes.values()];
+const usedNodeIds=new Set(edges.flatMap(e=>[e.from_node,e.to_node]));
+const nodeList = [...nodes.values()].filter(n=>usedNodeIds.has(n.id));
 const summary = `${nodeList.length} nodes, ${edges.length} edges ` +
   `(${edges.filter((e) => e.is_crossing).length} crossings, ${edges.filter((e) => e.has_steps).length} steps, ` +
   `${edges.filter((e) => e.kind === 'street').length} street segments), ` +

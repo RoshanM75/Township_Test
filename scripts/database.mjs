@@ -7,7 +7,7 @@ import dotenv from 'dotenv';
 import { getPool, closePool } from '../lib/server/postgres.ts';
 import { seedWalkingData } from './seed-walking-data.mjs';
 import { seedPilotArea } from './seed-pilot-area.mjs';
-import { loadPagesPilot } from './pilot-export.mjs';
+import {loadCurrentPilot} from './osm-release-selection.mjs';
 import { PILOTS } from '../lib/pilots.ts';
 
 dotenv.config({ path: '.env.local', quiet: true });
@@ -86,7 +86,7 @@ try {
     if(command==='setup'||command==='seed'){
       await seedWalkingData(getPool(), source);
       for (const area of ['pasar-seni', 'um-campus', 'kuala-lumpur']) {
-        const bundle = await loadPagesPilot(resolve(root, `data/${area}/bundle.json`), area);
+        const bundle = await loadCurrentPilot(area);
         if (bundle) await seedPilotArea(getPool(), bundle);
         else console.log(`${PILOTS[area].short_name} source bundle is not present.`);
       }

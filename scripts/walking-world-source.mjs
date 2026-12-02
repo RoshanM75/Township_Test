@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { PILOTS } from '../lib/pilots.ts';
 import { buildPedestrianModel, sharedShadeDataset } from './pedestrian-model.mjs';
@@ -25,18 +26,29 @@ async function readMapSource(source) {
     }
 }
 
-export async function loadWalkingWorld(area, suppliedSurvey = undefined) {
+export async function loadWalkingWorld(area, suppliedSurvey = undefined, active = null) {
     const sources=extracts[area];
     const elements = new Map();
     let dataDate=null;
-    for (const source of sources) {
-        const map = await readMapSource(source);
-        dataDate??=map?.osm3s?.timestamp_osm_base?.slice(0,10)??null;
-        for (const element of map?.elements ?? []) elements.set(`${element.type}:${element.id}`, {...element,sourceArchive:element.sourceArchive??source,sourceDate:element.sourceDate??(area==='kuala-lumpur'?undefined:map.osm3s?.timestamp_osm_base?.slice(0,10))});
+    if(active){
+        const archive=await readFile(active.source),bytes=gunzipSync(archive),map=JSON.parse(bytes);
+        const registered=JSON.parse(await readFile(active.folder+'/source/sources.json','utf8')).find(s=>s.id==='osm');
+        if(!map.townshipgo_release?.authoritative||map.townshipgo_release.area!==area||
+            Date.parse(map.osm3s?.timestamp_osm_base)!==Date.parse(active.data_at)||
+            registered?.sha256!==createHash('sha256').update(bytes).digest('hex')||
+            registered?.archive_sha256!==createHash('sha256').update(archive).digest('hex'))throw Error('The selected map source does not match its registered release.');
+        dataDate=map.osm3s.timestamp_osm_base.slice(0,10);
+        for(const element of map.elements)elements.set(`${element.type}:${element.id}`,element);
+    }else{
+        for (const source of sources) {
+            const map = await readMapSource(source);
+            dataDate??=map?.osm3s?.timestamp_osm_base?.slice(0,10)??null;
+            for (const element of map?.elements ?? []) elements.set(`${element.type}:${element.id}`, {...element,sourceArchive:element.sourceArchive??source,sourceDate:element.sourceDate??(area==='kuala-lumpur'?undefined:map.osm3s?.timestamp_osm_base?.slice(0,10))});
+        }
     }
     const additionalPolygons = [];
     const additionalStreets = [];
-    if (area === 'pasar-seni'||area==='kuala-lumpur') {
+    if (!active&&(area === 'pasar-seni'||area==='kuala-lumpur')) {
         const extension = await readMapSource('data/pasar-seni/source/expanded-map-osm.json.gz');
         const streets = await readMapSource('data/pasar-seni/source/expanded-map-streets.geojson.gz');
         for (const element of area==='pasar-seni'?extension?.elements??[]:[]) {

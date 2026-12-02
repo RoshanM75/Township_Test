@@ -111,5 +111,7 @@ export interface PilotContext {
     environment: { scenes: Array<{ id: string; date: string; cloud_percent: number | null; collection: string; bbox: number[]; url: string }>; note: string };
     walking_details?: PilotWalkingDetails;
     neighbourhoods?: PilotNeighbourhood[];
+    /** Present only when the app uses an authoritative, separately versioned OSM import. */
+    osm_release?: { version:1; authoritative:true; area:PilotId; data_at:string; source_name:string; source_url:string; source_bytes:number; source_sha256:string|null; previous_dataset_id:string };
     city_coverage?: { boundary_ref:string; archive_date:string; excluded_boundary_segments:number; moved_vertex_groups:number; cells:Array<{id:string;bounds:[number,number,number,number];paths:number;core_paths:number}> };
 }

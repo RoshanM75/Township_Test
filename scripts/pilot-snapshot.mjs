@@ -7,7 +7,7 @@ import { placeSearchText } from '../lib/walking.ts';
 export function createPilotSnapshot(rawGraph,osm,inputs={},now=new Date().toISOString(),area='pasar-seni'){
     const graph=preparePilotGraph(rawGraph,osm,area);
     graph.nodes.sort((a,b)=>a.id-b.id);graph.edges.sort((a,b)=>a.id-b.id);
-    const assets=mappedAssets(osm,graph.edges,area).sort((a,b)=>Number(a.parent_id!==null)-Number(b.parent_id!==null)||Number(a.id)-Number(b.id));
+    const assets=mappedAssets(osm,graph.edges,area,inputs.bounds).sort((a,b)=>Number(a.parent_id!==null)-Number(b.parent_id!==null)||Number(a.id)-Number(b.id));
     const origin=pilotOrigin(graph.nodes,graph.edges,area),{coverage,component,largest}=networkCoverage(graph.nodes,graph.edges,assets);
     const destinations=assets.filter(a=>a.kind==='destination'||a.kind==='transit');
     const edgeIndex=new Map(graph.edges.map(e=>[e.id,e]));

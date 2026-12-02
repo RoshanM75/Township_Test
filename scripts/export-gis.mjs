@@ -1,10 +1,9 @@
 import { mkdir,writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gisLayers } from './pilot-snapshot.mjs';
-import { loadPagesPilot } from './pilot-export.mjs';
+import {loadCurrentPilot} from './osm-release-selection.mjs';
 
-const bundle=await loadPagesPilot(fileURLToPath(new URL('../data/pasar-seni/bundle.json',import.meta.url)));
+const bundle=await loadCurrentPilot('pasar-seni');
 if(!bundle)throw Error('Load the Pasar Seni source bundle before exporting GIS data.');
 const out=resolve(process.argv[2]||'.local/gis/pasar-seni');await mkdir(out,{recursive:true});
 const layers=gisLayers(bundle);

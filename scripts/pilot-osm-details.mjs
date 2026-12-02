@@ -33,7 +33,11 @@ export function mappedWayfinding(bundle, raw) {
     for (const edge of bundle.graph.edges) {
         const way = osm.get(`way/${edge.osm_way_id}`)?.tags ?? {};
         const ends = [edge.from_node, edge.to_node].map(node => osm.get(`node/${node}`)?.tags);
+        const curb=t=>['lowered','flush'].includes(t?.kerb)?true:['raised','rolled'].includes(t?.kerb)?false:undefined;
+        const endpointKerbs=ends.map(curb);
+        const hasKerbs=endpointKerbs.includes(false)?false:endpointKerbs.every(v=>v===true)?true:undefined;
         const values = compact({ clear_width_m: width(way),
+            has_kerb_ramp: edge.is_crossing ? hasKerbs : undefined,
             has_tactile: edge.is_crossing ? crossingTag(way, ends, ['tactile_paving']) : undefined,
             audible_signal: edge.is_crossing ? crossingTag(way, ends, ['traffic_signals:sound', 'crossing:signals:sound']) : undefined });
         if (Object.keys(values).length) paths[edge.id] = values;
@@ -91,4 +95,45 @@ export function mappedWayfinding(bundle, raw) {
         }
     }
     return { paths, facilities, entrances, qids: [...qids.values()] };
+}
+
+/** Recover crossing endpoint details from the source vertices, including
+ * namespaced graph nodes in older city snapshots. A nearby independent node
+ * or an incompatible archived coordinate is NOT a crossing endpoint. */
+export function mappedCrossingEndpoints(edges,elements){
+    const nodes=new Map(),ways=new Map();
+    for(const e of elements.values()){
+        if(e.type==='node'&&Number.isFinite(e.lat)&&Number.isFinite(e.lon))nodes.set(e.id,e);
+        if(e.type==='way'&&Array.isArray(e.nodes)&&Array.isArray(e.geometry)&&e.nodes.length===e.geometry.length)ways.set(e.id,e);
+    }
+    const details={};
+    const kerb=t=>['lowered','flush'].includes(t?.kerb)?true:['raised','rolled'].includes(t?.kerb)?false:undefined;
+    const boolean=(v)=>v==='yes'?true:v==='no'?false:undefined;
+    const combine=v=>v.includes(false)?false:v.every(x=>x===true)?true:undefined;
+    for(const e of edges){
+        if(!e.is_crossing)continue;
+        const way=ways.get(Number(e.osm_way_id));if(!way)continue;
+        const original=point=>{
+            const ids=new Set();
+            for(let i=0;i<way.geometry.length;i++){
+                const p=way.geometry[i];
+                // Precision tolerance only; this compares the original
+                // source way's actual vertices, not an arbitrary nearby POI.
+                if(Math.abs(p.lat-point[1])<=.000002&&Math.abs(p.lon-point[0])<=.000002)ids.add(way.nodes[i]);
+            }
+            if(ids.size!==1)return undefined;
+            const id=[...ids][0],n=nodes.get(id);
+            return n&&Math.abs(n.lat-point[1])<=.000002&&Math.abs(n.lon-point[0])<=.000002?n:undefined;
+        };
+        const endpoints=[original(e.geometry[0]),original(e.geometry.at(-1))];
+        const values=compact({
+            has_kerb_ramp:combine(endpoints.map(n=>kerb(n?.tags))),
+            has_tactile:combine(endpoints.map(n=>boolean(n?.tags?.tactile_paving))),
+            audible_signal:combine(endpoints.map(n=>boolean(n?.tags?.['traffic_signals:sound']??n?.tags?.['crossing:signals:sound']))),
+        });
+        if(!Object.keys(values).length)continue;
+        details[e.id]={...values,references:endpoints.filter(Boolean).map(n=>'https://www.openstreetmap.org/node/'+n.id),
+            source_dates:[...new Set([way.sourceDate,...endpoints.map(n=>n?.sourceDate)].filter(Boolean))]};
+    }
+    return details;
 }

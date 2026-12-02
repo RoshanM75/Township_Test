@@ -55,6 +55,7 @@ export function loadPedestrianWorld(area:PilotId){
 export async function loadGraph(area?:PilotId){
     const [graph,preloaded]=await Promise.all([request<GraphData>('/api/graph',undefined,area),area?loadPedestrianWorld(area):Promise.resolve(null)]);
     const world=area&&(!graph.source.area_id||graph.source.area_id===area)?preloaded:await loadPedestrianWorld(graph.source.area_id??area??'elmina');
+    if(world?.datasetId&&world.datasetId!==graph.source.dataset_id)throw Error('The map source and route database are different releases. Load the matching graph release before planning.');
     return world?{...graph,edges:enrichWorldEdges(graph.edges,world,graph.source.dataset_id)}:graph;
 }
 export const loadPilotContext = (area:PilotId) => request<PilotContext>('/api/pilot-context',undefined,area);

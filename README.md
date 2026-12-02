@@ -176,3 +176,7 @@ The municipal city dataset adds 27 neighbourhood starts and a unified, indexed w
 The Explore panel includes Sidequest: a route-aware shuffle for local destinations, with walking time/distance, cuisine, price, recorded hours, route comfort, group and return-trip options. Indoor maps are available from Layers and the expanded Explore panel; known building floors, units, passage geometry and explicit floor-changing routes use the same versioned pedestrian data. Directory-only locations are not presented as exact shop-door routes. The server's Places & indoors workspace moderates structured recommendations and publishes dated public venue details.
 
 See the [implementation and licensed floor-plan import guide](docs/sidequest-and-indoor-navigation.md) and the [data acquisition and field-verification PDF](docs/TownshipGo%20Data%20Acquisition%20Guide.pdf).
+
+### Refresh from a regional OpenStreetMap PBF
+
+Use `npm run data:osm:refresh -- --pbf /path/regional.osm.pbf` to stage a complete source refresh, compare the actual network and place coverage, and activate a reviewed release with `--apply`. The public **[local PBF clipper](public/osm-clipper.html)** exports smaller transferable .osm.json.gz parts without uploading the original regional file. See the [regional OSM refresh guide](docs/osm-regional-refresh.md) for the versioned import format, coverage and licence checks, and how to preserve the existing maps and operator database.

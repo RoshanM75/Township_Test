@@ -35,7 +35,9 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
-    "test:integration": "node --test --test-concurrency=1 tests/*.integration.mjs"
+    "test:integration": "node --test --test-concurrency=1 tests/*.integration.mjs",
+    "data:clipper": "node scripts/build-osm-clipper.mjs",
+    "data:osm:refresh": "node scripts/refresh-regional-osm.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -45,6 +47,7 @@
     "lucide-react": "^1.57.0",
     "maplibre-gl": "5.10.0",
     "next": "16.4.1",
+    "pbf": "4.0.2",
     "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",

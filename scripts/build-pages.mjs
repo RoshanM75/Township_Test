@@ -3,7 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createPreviewSnapshot } from './preview-snapshot.mjs';
-import { loadPagesPilot,pagesPilotMetadata,writePublicSnapshot,writePublicPilot } from './pilot-export.mjs';
+import { pagesPilotMetadata,writePublicSnapshot,writePublicPilot } from './pilot-export.mjs';
+
+import {loadCurrentPilot} from './osm-release-selection.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const repository = process.env.GITHUB_REPOSITORY?.split('/')[1] || 'Township_Test';
@@ -12,9 +14,9 @@ if (basePath && !/^\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(basePath)) thr
 // Explicitly limited validation mode; never used by the deployment workflow.
 const exampleOnly=process.argv.includes('--example-only');
 if(exampleOnly&&process.env.GITHUB_ACTIONS)throw Error('Example-only validation cannot publish the production site.');
-const pilot=exampleOnly?null:await loadPagesPilot(resolve(root,'data/pasar-seni/bundle.json'));
-const um=exampleOnly?null:await loadPagesPilot(resolve(root,'data/um-campus/bundle.json'),'um-campus');
-const city=exampleOnly?null:await loadPagesPilot(resolve(root,'data/kuala-lumpur/bundle.json'),'kuala-lumpur');
+const pilot=exampleOnly?null:await loadCurrentPilot('pasar-seni');
+const um=exampleOnly?null:await loadCurrentPilot('um-campus');
+const city=exampleOnly?null:await loadCurrentPilot('kuala-lumpur');
 const availability=pagesPilotMetadata(pilot,um,city);
 const env = { ...process.env, NEXT_PUBLIC_SITE_MODE: 'pages', NEXT_PUBLIC_BASE_PATH: basePath,
     NEXT_PUBLIC_KL_CITY_AVAILABLE:city?'true':'false', NEXT_PUBLIC_KL_PILOT_AVAILABLE:pilot?'true':'false', NEXT_PUBLIC_UM_PILOT_AVAILABLE:um?'true':'false' };

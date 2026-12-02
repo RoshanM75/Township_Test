@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>TownshipGo · Local map file clipper</title>
+<style>
+:root{color-scheme:light;--ink:#20262a;--muted:#596168;--brand:#852c45;--green:#28634d;--line:#dddcd4;--paper:#fffdf8}
+*{box-sizing:border-box}body{margin:0;background:#f4f2ed;color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.5}
+main{max-width:960px;margin:0 auto;padding:24px clamp(16px,5vw,48px) 44px}header{display:flex;justify-content:space-between;align-items:center;margin:0 0 26px;gap:12px}header strong{font-size:1.15rem;letter-spacing:-.055em;color:var(--brand)}header span{font-size:.72rem;font-weight:700;color:var(--green);background:#e3eee7;border:1px solid #c9dfce;padding:.42rem .65rem;border-radius:50px;text-align:center}
+.hero{background:#2e2634;border-radius:22px;color:white;padding:clamp(22px,5vw,38px);position:relative;overflow:hidden}h1{font-size:clamp(1.95rem,6vw,2.8rem);line-height:1.08;letter-spacing:-.045em;margin:.5rem 0 .9rem}.hero p{color:#eee6ea;max-width:43em;margin:0}.kicker{font-size:.74rem;font-weight:800;letter-spacing:.12em;color:#dfb4d1;text-transform:uppercase}
+.steps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin:16px 0 22px}.step{background:var(--paper);border:1px solid var(--line);padding:14px;border-radius:14px;min-width:0}.step b{display:block;color:var(--brand);font-size:.76rem;letter-spacing:.05em;margin-bottom:4px}.step strong{font-size:.9rem}
+form,.card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,4vw,25px);margin-top:14px}
+h2{font-size:1.3rem;margin:0 0 .7rem;letter-spacing:-.03em}p{margin:.5rem 0;color:var(--muted);font-size:.92rem}label{font-weight:650;display:block;margin:.6rem 0 .3rem}
+input[type=file],input[type=date]{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;background:white;font:inherit;color:var(--ink);min-height:48px}input[type=file]::file-selector-button{border:0;border-radius:8px;background:#f1e3e8;color:var(--brand);padding:8px;margin-right:10px;font-weight:750}
+fieldset{border:0;padding:0;margin:20px 0}legend{font-weight:760;margin-bottom:6px}.area{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px;margin:7px 0;min-height:54px}.area input{width:21px;height:21px;accent-color:var(--brand)}.area small{display:block;color:var(--muted);font-weight:400}
+details{border-top:1px solid var(--line);padding-top:12px;margin:12px 0}summary{cursor:pointer;font-weight:650;min-height:34px}
+button,a.download{font:inherit;font-weight:750;border-radius:12px;min-height:48px;padding:12px 18px;display:inline-flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;cursor:pointer}button{background:var(--brand);border:0;color:white}button.secondary{background:white;color:var(--brand);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #296e96;outline-offset:3px}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 0}.actions button:first-child{flex:1}
+progress{width:100%;height:14px;accent-color:var(--brand);margin:8px 0}.hidden,[hidden]{display:none!important}.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.summary>div{background:#f2f2eb;border-radius:10px;padding:10px;min-width:0}.summary strong{display:block;font-size:1.3rem}.summary small{color:var(--muted)}#files{display:grid;gap:8px}
+a.download{justify-content:space-between;border:1px solid #c4d9cc;background:#e6f2e9;color:var(--green);overflow-wrap:anywhere;font-size:.9rem;text-align:left}a.download small{white-space:nowrap}.warn{border-left:4px solid #aa7934;padding:10px 12px;background:#fff2da;color:#674318;border-radius:8px}.error{border:1px solid #cf8383;color:#871c2d;background:#ffedf0;padding:14px;border-radius:12px;margin-top:16px}footer{padding:24px 4px;color:var(--muted);font-size:.78rem}
+@media(max-width:450px){.steps{grid-template-columns:1fr}.step{padding:10px 12px;display:flex;gap:8px;align-items:center}.step b{margin:0}.summary strong{font-size:1rem}.summary small{font-size:.72rem}}
+</style></head><body><main><header><strong>TownshipGo</strong><span>PRIVATE · OFFLINE</span></header>
+<section class="hero"><span class="kicker">Map data import utility</span><h1>Use your full OSM download.</h1><p>Extract the original walking, place, building and indoor data around our study areas. The original file stays on your computer. Nothing is uploaded or sent to a map service.</p></section>
+<div class="steps"><div class="step"><b>01</b><strong>Select your regional .pbf</strong></div><div class="step"><b>02</b><strong>Clip the study areas</strong></div><div class="step"><b>03</b><strong>Save and attach all parts</strong></div></div>
+<form id="form"><h2>Prepare the source file</h2><label for="pbf">OpenStreetMap extract (.osm.pbf)</label><input id="pbf" type="file" accept=".pbf,.osm.pbf" required><p id="size">Choose the regional Geofabrik file you already downloaded. A laptop or desktop is recommended for large files.</p>
+<fieldset><legend>Include study areas</legend><div id="regions"></div></fieldset>
+<details><summary>Source date (only if absent in the PBF header)</summary><label for="date">Actual source date</label><input id="date" type="date"><p>The file's replication timestamp takes priority. Do not enter today's date unless that is the source date.</p></details>
+<div class="actions"><button id="start" type="submit">Extract local map data</button><button id="cancel" type="button" class="secondary" hidden>Cancel</button></div>
+<div id="error" class="error" role="alert" hidden></div></form>
+<section id="progress-card" class="card" aria-live="polite" hidden><h2 id="stage">Reading the source…</h2><progress id="progress" max="100" value="0"></progress><p id="message">Reading the file on your computer.</p></section>
+<section id="result" class="card" hidden><h2>Your upload is ready</h2><p id="source"></p><div id="metrics" class="summary"></div><p id="gap" class="warn" hidden></p><div id="files"></div><p><strong>Save every part, then attach all of them to the TownshipGo chat or use the repository import command.</strong> Each compressed file is smaller than 28 MiB. Do not unzip or edit the files.</p><p>These are mapped source records, not verified walking conditions. They do not establish current lift operation or complete indoor routes.</p></section>
+<footer>© OpenStreetMap contributors · ODbL 1.0 · The parser retains original way and node IDs, source date and public relation geometry. Complete map routes still need validation. The original source and generated clips are under the applicable OSM database licence.</footer>
+</main><script>
+'use strict';
+const workerSource=/* WORKER_SOURCE */;
+const regions=/* STUDY_REGIONS */;
+const $=id=>document.getElementById(id),mb=n=>(n/1048576).toFixed(1)+' MiB';
+const form=$('form'),picker=$('pbf'),start=$('start'),cancel=$('cancel');
+let worker=null,workerURL='',downloads=[];
+for(const region of regions){const label=document.createElement('label');label.className='area';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.name='area';checkbox.value=region.id;checkbox.checked=true;const name=document.createElement('span');name.textContent=region.name;label.append(checkbox,name);$('regions').append(label);}
+picker.addEventListener('change',()=>{$('size').textContent=picker.files[0]?picker.files[0].name+' · '+mb(picker.files[0].size)+' · processed on this device only.':'Choose the regional Geofabrik file you already downloaded.';});
+function clean(){if(worker)worker.terminate();if(workerURL)URL.revokeObjectURL(workerURL);worker=null;workerURL='';start.disabled=false;picker.disabled=false;cancel.hidden=true;for(const i of form.querySelectorAll('[name=area]'))i.disabled=false;}
+function failure(message){clean();$('progress-card').hidden=true;$('error').textContent=message;$('error').hidden=false;}
+cancel.addEventListener('click',()=>{clean();$('progress-card').hidden=true;$('error').textContent='Extraction cancelled. Your original file is unchanged.';$('error').hidden=false;});
+form.addEventListener('submit',event=>{
+    event.preventDefault();if(worker)return;
+    const file=picker.files[0],selected=new Set([...form.querySelectorAll('input[name=area]:checked')].map(i=>i.value));
+    if(!file||!selected.size){failure('Choose a PBF and at least one study area.');return;}
+    if(typeof CompressionStream!=='function'||typeof DecompressionStream!=='function'||typeof Worker!=='function'){failure('Use a current desktop Chrome, Edge or Firefox browser for this tool.');return;}
+    for(const url of downloads)URL.revokeObjectURL(url);downloads=[];$('files').replaceChildren();$('result').hidden=true;$('error').hidden=true;$('progress-card').hidden=false;
+    $('stage').textContent='Reading the nodes';$('progress').value=0;$('message').textContent='Large files may take several minutes. Keep this tab open.';
+    start.disabled=true;picker.disabled=true;cancel.hidden=false;for(const i of form.querySelectorAll('[name=area]'))i.disabled=true;
+    workerURL=URL.createObjectURL(new Blob([workerSource],{type:'application/javascript'}));worker=new Worker(workerURL);
+    worker.onerror=e=>failure(e.message||'The local parser stopped. Try a desktop browser.');
+    worker.onmessage=({data})=>{
+        if(data.kind==='error'){failure(data.message);return;}
+        if(data.kind==='progress'){
+            const labels={nodes:'1 · Find nearby source nodes',ways:'2 · Keep complete walking and map ways',members:'3 · Complete polygon and station members',geometry:'4 · Resolve original way geometry',compress:'5 · Compress upload files'};
+            $('stage').textContent=labels[data.pass]||'Processing source';$('progress').value=Math.round(data.percent*100);$('message').textContent=Math.round(data.percent*100)+'% of this step · processing locally. Do not close this tab.';
+            if(data.pass==='compress')$('progress').removeAttribute('value');return;
+        }
+        if(data.kind==='done'){
+            clean();$('progress-card').hidden=true;const counts=data.metadata.counts;
+            $('source').textContent='Source: '+file.name+' · '+new Date(data.date).toISOString().slice(0,10)+' · '+data.results.length+' attachment part(s).';
+            $('metrics').replaceChildren();
+            for(const [label,n] of [['Tagged nodes',counts.nodes],['Complete ways',counts.ways],['Relations',counts.relations]]){const d=document.createElement('div'),b=document.createElement('strong'),s=document.createElement('small');b.textContent=n.toLocaleString();s.textContent=label;d.append(b,s);$('metrics').append(d);}
+            const omitted=counts.incomplete_ways+counts.omitted_relations;$('gap').hidden=!omitted;$('gap').textContent=omitted?omitted+' incomplete ways or relations were excluded, not approximated. The importer will report them.':'';
+            for(const r of data.results){const url=URL.createObjectURL(new Blob([r.data],{type:'application/gzip'}));downloads.push(url);const a=document.createElement('a'),text=document.createElement('span'),size=document.createElement('small');a.className='download';a.href=url;a.download=r.name;text.textContent=r.name;size.textContent=mb(r.data.byteLength);a.append(text,size);$('files').append(a);}
+            $('result').hidden=false;$('result').scrollIntoView({block:'nearest'});
+        }
+    };
+    worker.postMessage({file,regions:regions.filter(r=>selected.has(r.id)),sourceDate:$('date').value||undefined});
+});
+</script></body></html>
