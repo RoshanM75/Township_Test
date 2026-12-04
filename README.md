@@ -74,7 +74,7 @@ The [team design direction](docs/team-design-direction.md) maps the environmenta
 
 - Residents can add map waypoints, record a walk, or use an earlier GPS recording. The editor previews the selected public segment and lets them trim both ends. Shared submissions enter the review queue for their area. Time-stamped GPS fixes stay on the device.
 - In `/verification`, a reviewer can publish a screened suggestion, then record an in-person check and public access hours. A current field check lets walkers plan the shared route with their own requirements, rest intervals, and current hazards. Proposals with gaps stay in the review queue for mapping.
-- Residents can report paths, crossings, lift outages, unavailable facilities and incorrect place details. In `/dashboard`, a reviewer records the responsible team and what they checked, then marks the repair fixed after confirming it. The resident report history shows each date. Checked outages can change the available routes, and affected active and saved walks show an update.
+- Residents can report barriers at mapped paths, crossings and facilities. The facilities team assigns the case and records the work. Physical repairs require a new site inspection on the same target before the routing restriction clears. Residents can see the dates in their report history. [Case workflow](docs/imagine-cup/repair-verification.md)
 - GitHub Pages includes the place data, route editor and device drafts. Sharing, review and live maintenance require the Next.js server and PostGIS.
 
 ### Operator workspace
@@ -133,9 +133,11 @@ flowchart LR
 - `POST /api/verifications` appends a validated observation to a path, crossing, entrance or facility.
 - `GET /api/reports?status=open` returns the maintenance queue; `status=all` includes fixed reports.
 - `POST /api/reports` creates a report from `{ lat, lng, kind, description?, edge_id?, reported_by_proxy? }`.
-- `POST /api/reports/:id/fix` marks the report and its linked hazard fixed.
+- `POST /api/reports/:id/fix` records work completion for a checked physical case. The routing restriction stays active.
+- `POST /api/reports/:id/reinspect` accepts a matching current site observation made after the work, closes the case and clears its linked hazard.
+- `POST /api/reports/:id/journey-checks` records a witnessed outcome. A follow-up must match the baseline origin, destination, profile and budget.
 
-PostGIS verifies that reports are within 150 metres of a mapped pedestrian path. The server derives the category, severity and cost estimate. Creating a report writes both records in one transaction; marking it fixed updates both in one transaction. Fixing one report leaves other open reports on the same edge intact.
+PostGIS verifies that reports are within 150 metres of a mapped pedestrian path. The server derives the category and severity. A new physical repair has an unknown cost until an operator supplies an estimate. Creating the report and its routing hazard is atomic. Accepting its reinspection clears only that case’s hazard.
 
 The dashboard starts empty. It no longer substitutes invented maintenance reports when the database is empty or unavailable.
 
