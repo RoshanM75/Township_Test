@@ -4,6 +4,15 @@ import { useState } from 'react';
 import { MapPin } from 'lucide-react';
 import demo from '@/data/demonstration/bangsar.json';
 
+// Nearby shop pins share a few pixels at this scale. Leader lines keep labels
+// readable while preserving the mapped points at the ends of those lines.
+const placeMarkers = demo.places.map((place, i) => {
+    const nearby = demo.places.filter(other => Math.hypot(other.point[0]-place.point[0], other.point[1]-place.point[1]) < 24);
+    const angle = 2 * Math.PI * nearby.indexOf(place) / nearby.length;
+    const radius = nearby.length > 1 ? 19 : 0;
+    return { ...place, number: i+1, dx: Math.round(radius*Math.cos(angle)), dy: Math.round(radius*Math.sin(angle)) };
+});
+
 export default function BangsarMap() {
     const [proposed, setProposed] = useState(false);
     return (
@@ -22,7 +31,12 @@ export default function BangsarMap() {
                 <circle cx={demo.origin[0]} cy={demo.origin[1]} r={7} className="study-start"/>
                 <text x={demo.origin[0] + 10} y={demo.origin[1] + 4} className="study-map-label">Start</text>
                 <g transform={`translate(${demo.barrierPoint.join(' ')})`}><circle r="9" className="study-step"/><path d="M-4 -4L4 4M-4 4L4 -4" stroke="white" strokeWidth="2.5"/></g>
-                {proposed && demo.places.map((place, i) => <g key={place.id} transform={`translate(${place.point.join(' ')})`}><circle r="8" className="study-step"/><text className="study-index" y="4" textAnchor="middle">{i+1}</text></g>)}
+                {proposed && placeMarkers.map(place => <g key={place.id} transform={`translate(${place.point.join(' ')})`}>
+                    <title>{place.number}. {place.name}</title>
+                    {(place.dx !== 0 || place.dy !== 0) && <><line x2={place.dx} y2={place.dy} stroke="#772334" strokeWidth="1.5"/><circle r="2" fill="#772334"/></>}
+                    <circle cx={place.dx} cy={place.dy} r="8" className="study-step"/>
+                    <text className="study-index" x={place.dx} y={place.dy+4} textAnchor="middle">{place.number}</text>
+                </g>)}
             </svg>
             <div className="study-legend"><span>━ Reachable path</span><span>× Mapped steps</span>{proposed && <span>┄ Proposed reach</span>}</div>
             <div className="study-result" aria-live="polite" aria-atomic="true">
