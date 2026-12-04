@@ -30,6 +30,7 @@ export const PHOTO_PROMPTS: readonly PhotoPrompt[] = [
     { label: 'an exposed walkway under strong midday sun', kind: 'no_shade', detail: 'Walkway fully exposed to strong sun.' },
     { label: 'a high curb with no wheelchair ramp', kind: 'no_ramp', detail: 'High kerb with no ramp for wheelchairs or prams.' },
     { label: 'stairs with no ramp for wheelchairs', kind: 'no_ramp', detail: 'Steps with no ramp alternative.' },
+    { label: 'a pedestrian crossing with damaged markings and broken paving', kind: 'broken_surface', detail: 'The visible pedestrian crossing surface or markings may need a check.' },
     { label: 'a selfie or portrait of a person', kind: null, detail: '' },
     { label: 'food or objects on a table', kind: null, detail: '' },
     { label: 'the inside of a room or building', kind: null, detail: '' },
@@ -85,4 +86,14 @@ export function photoDescription(reading: PhotoReading, locationName?: string | 
     if (!reading.kind || !reading.detail) return '';
     const place = locationName?.trim();
     return place ? `${reading.detail} Near ${place}.` : reading.detail;
+}
+
+/** The audit view requests every label. A truncated score list cannot support a relative ranking. */
+export function readCompletePhotoScores(scores: unknown): PhotoReading {
+    const labels = new Set(PHOTO_PROMPTS.map(prompt => prompt.label));
+    if (!Array.isArray(scores) || scores.length !== labels.size || !scores.every(entry =>
+        entry && typeof entry === 'object' && typeof entry.label === 'string' && labels.delete(entry.label)
+        && typeof entry.score === 'number' && Number.isFinite(entry.score) && entry.score >= 0 && entry.score <= 1))
+        throw Error('Incomplete on-device classification.');
+    return readPhotoScores(scores as PhotoScore[]);
 }

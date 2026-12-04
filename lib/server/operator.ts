@@ -1,4 +1,5 @@
 import 'server-only';
+import {getPool} from './postgres.ts';
 import { readGraph, readReports } from './repository.ts';
 import { pilotContext } from './pilots.ts';
 import { walkingData } from './walking-data.ts';
@@ -24,8 +25,23 @@ export async function operatorReports(area: PilotId) {
 }
 
 export async function readOperatorActivity(area: PilotId, days: number) {
-    const [reports, context] = await Promise.all([operatorReports(area), pilotContext(area)]);
-    return { ...operatorActivity(reports, area, days, new Date().toISOString()), dataset_id: context.dataset_id };
+    const cutoff=new Date(Date.now()-days*86400000);
+    const [reports, context, times, journeys] = await Promise.all([operatorReports(area), pilotContext(area),
+        getPool().query(`SELECT count(*) FILTER(WHERE b.observed_at >= $2) ::int AS verified_cases,
+            percentile_cont(0.5) WITHIN GROUP(ORDER BY extract(epoch FROM (b.observed_at-r.created_at))/3600)
+                FILTER(WHERE b.observed_at >= $2) AS report_to_field_hours,
+            count(*) FILTER(WHERE b.id IS NOT NULL AND r.work_completed_at >= $2)::int AS work_cases,
+            percentile_cont(0.5) WITHIN GROUP(ORDER BY extract(epoch FROM (r.work_completed_at-b.observed_at))/3600)
+                FILTER(WHERE r.work_completed_at >= $2) AS field_to_work_hours,
+            count(*) FILTER(WHERE r.after_observation_id IS NOT NULL AND r.fixed_at >= $2)::int AS reinspections
+            FROM defect_reports r LEFT JOIN verification_records b ON b.id=r.before_observation_id WHERE r.area_id=$1`,[area,cutoff]),
+        getPool().query(`SELECT count(*)::int AS paired_journeys,
+            count(*) FILTER(WHERE b.outcome='blocked' AND a.outcome='reached')::int AS newly_reached,
+            count(DISTINCT a.destination_id) FILTER(WHERE b.outcome='blocked' AND a.outcome='reached')::int AS distinct_gains,
+            count(*) FILTER(WHERE b.outcome='reached' AND a.outcome='blocked')::int AS newly_blocked
+            FROM repair_journey_checks a JOIN repair_journey_checks b USING(report_id,origin_id,destination_id,profile,budget_min)
+            JOIN defect_reports r ON r.id=a.report_id WHERE a.phase='after' AND b.phase='before' AND r.area_id=$1 AND a.observed_at >= $2`,[area,cutoff])]);
+    return { ...operatorActivity(reports, area, days, new Date().toISOString()), dataset_id: context.dataset_id, field_outcomes:{...times.rows[0],...journeys.rows[0]} };
 }
 
 export async function operatorTargets(area: PilotId) {

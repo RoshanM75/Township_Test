@@ -56,10 +56,9 @@ export async function submitCommunityRoute(area: PilotId, value: unknown) {
     return rows[0];
 }
 
-export async function reviewCommunityRoute(area: PilotId, id: string, value: unknown) {
+export async function reviewCommunityRoute(area: PilotId, id: string, value: unknown, reviewer: string) {
     const body = value as Record<string, unknown> | null;
     const action = body?.action;
-    const reviewer = typeof body?.reviewer === 'string' ? body.reviewer.trim() : '';
     const note = typeof body?.note === 'string' ? body.note.trim() : '';
     if (action !== 'publish' && action !== 'verify' && action !== 'decline') throw new RequestError('Choose a review action.');
     if (!reviewer || reviewer.length > 120 || !note || note.length > 800) throw new RequestError('Enter the reviewer team and what it checked.');

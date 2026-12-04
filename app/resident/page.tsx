@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react';
-import type { ReactNode } from 'react';
+import { Sheet, SettingSwitch } from '@/components/resident/ResidentSheet';
 import Link from 'next/link';
 import { useSearchParams,useRouter } from 'next/navigation';
 import {
@@ -95,7 +95,8 @@ import HazardPhotoInput from '@/components/resident/HazardPhotoInput';
 import NearbyFacilities from '@/components/resident/NearbyFacilities';
 import ReportHistory, { issueLabel, type DeviceReport } from '@/components/resident/ReportHistory';
 import RouteComparison, { RouteChecks, RouteCoverage, RouteSun } from '@/components/resident/RouteComparison';
-import { photoDescription, type PhotoReading } from '@/lib/photo-hazard';
+import { auditCues, cueDescription, relatedAuditReports, type AuditCue, type DraftSource } from '@/lib/accessibility-audit';
+import { resolveAuditTarget } from '@/lib/audit-target';
 import './resident.css';
 import './experience.css';
 import './discovery.css';
@@ -189,53 +190,13 @@ async function copyText(text: string): Promise<boolean> {
 const minutesOf = (r: RouteResult & { total_min?: number }) => Math.max(1, Math.ceil(r.total_min ?? r.walk_min));
 
 /* ------------------------------------------------------------------ */
-/* Small shared components                                             */
-/* ------------------------------------------------------------------ */
-
-function Sheet({ title, onClose, children, language = 'en', variant }: { title: string; onClose: () => void; children: ReactNode; language?: ResidentLanguage;variant?:'sidequest' }) {
-    const dialog = useRef<HTMLDialogElement>(null);
-    useEffect(() => {
-        const element = dialog.current;
-        element?.showModal();
-        return () => element?.close();
-    }, []);
-    return (
-        <dialog ref={dialog} aria-label={title} className={variant==='sidequest'?'tg-dialog tg-quest-dialog':'tg-dialog'} onCancel={event => { event.preventDefault(); onClose(); }}
-            onClick={event => { if (event.currentTarget === event.target) onClose(); }}>
-            <div className="tg-dialog-panel">
-                <div className="tg-sheet-handle" aria-hidden />
-                <div className="tg-dialog-heading">
-                    <h2 className="tg-h2">{title}</h2>
-                    <button type="button" className="tg-close" aria-label={residentText(language, 'Close')} onClick={onClose}><X size={20} aria-hidden /></button>
-                </div>
-                {children}
-            </div>
-        </dialog>
-    );
-}
-
-function SettingSwitch({ label, hint, checked, onChange, language }: {
-    label: string; hint: string; checked: boolean; onChange: (v: boolean) => void; language: ResidentLanguage;
-}) {
-    return (
-        <button role="switch" aria-checked={checked} className="tg-card" onClick={() => onChange(!checked)}>
-            <span style={{ flex: 1 }}>
-                <span style={{ display: 'block', fontWeight: 800 }}>{label}</span>
-                <span className="tg-small" style={{ display: 'block' }}>{hint}</span>
-            </span>
-            <span className="tg-state">{residentText(language, checked ? 'On' : 'Off')}</span>
-        </button>
-    );
-}
-
-/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
 function ResidentPageContent() {
     const searchParams = useSearchParams();
     const router=useRouter();
-    const openingShared = ['destId', 'startLat', 'community', 'shortcut', 'return', 'errands', 'startAsset', 'replan', 'building', 'indoorStart'].some(key => searchParams.has(key));
+    const openingShared = ['destId', 'startLat', 'community', 'shortcut', 'return', 'errands', 'startAsset', 'replan', 'building', 'indoorStart', 'auditEdge', 'auditAsset'].some(key => searchParams.has(key));
     const [boot]=useState(()=>{
         try {const collection=readLibrary(localStorage),draft=readWalkDraft(localStorage);const active=draft&&!collection.library.history.some(w=>w.id===draft.id)?draft:null;
             return {collection,draft:active,area:active&&!openingShared?(active.pack.area_id??'elmina'):pilotFromParams(searchParams)};
@@ -383,6 +344,9 @@ function ResidentPageContent() {
     const [selectedKind, setSelectedKind] = useState<HazardKind | null>(null);
     const [reportNotes, setReportNotes] = useState('');
     const [reportPhoto, setReportPhoto] = useState<string | null>(null);
+    const [keepReportPhoto, setKeepReportPhoto] = useState(false);
+    const [photoSource, setPhotoSource] = useState<DraftSource | null>(null);
+    const handledAuditLink = useRef(false);
     const [autoNote, setAutoNote] = useState<string | null>(null);
     const [isSubmittingReport, setIsSubmittingReport] = useState(false);
     const [reportMsg, setReportMsg] = useState<string | null>(null);
@@ -702,6 +666,22 @@ function ResidentPageContent() {
     const shadeReportReady = Boolean(reportEdge && !reportAsset && shadeChange && observedAt);
     const localReports = useMemo(() => deviceHazards.filter(report => report.dataset === sourceWalkingData?.dataset_id),
         [deviceHazards, sourceWalkingData?.dataset_id]);
+    const relatedCases = useMemo(() => relatedAuditReports([...reports, ...localReports], reportEdge?.id ?? null, reportAsset?.id ?? null, selectedKind),
+        [reports, localReports, reportEdge, reportAsset, selectedKind]);
+    useEffect(() => {
+        if (handledAuditLink.current || !sourceWalkingData || !graph.edges.size || (!searchParams.has('auditEdge') && !searchParams.has('auditAsset'))) return;
+        const target = resolveAuditTarget(searchParams, graph, sourceWalkingData);
+        const timer = setTimeout(() => {
+            handledAuditLink.current = true;
+            if (target) {
+                setReportAsset(target.asset); setReportEdgeId(target.edge?.id ?? null); setReportPoint(target.point);
+            } else {
+                setReportMsg('This reference is unavailable in the current dataset. Pick an infrastructure location on the map.');
+            }
+            setShowReportModal(true);
+        }, 0);
+        return () => clearTimeout(timer);
+    }, [sourceWalkingData, graph, searchParams]);
     const mapReports = useMemo(() => [...reports.filter(report => report.status !== 'fixed'&&report.kind!=='check_requested'), ...localReports.filter(report=>report.kind!=='check_requested')], [reports, localReports]);
     const reportAssets = useMemo(() => reportPoint ? (sourceWalkingData?.assets ?? []).filter(asset => asset.source !== 'gtfs' && (selectedKind !== 'lift_out' || asset.kind === 'entrance'))
         .map(asset => ({ asset, distance: metres([asset.lng, asset.lat], [reportPoint[1], reportPoint[0]]) }))
@@ -721,7 +701,7 @@ function ResidentPageContent() {
         setShadeChange('');
         setObservedTime(malaysiaInput(new Date().toISOString()));
         setReportNotes('');
-        setReportPhoto(null);
+        setReportPhoto(null);setKeepReportPhoto(false);setPhotoSource(null);
         setAutoNote(null);
         setReportMsg(null);
         setShowReportHistory(false);
@@ -1068,6 +1048,7 @@ function ResidentPageContent() {
 
     /* ---------- Reporting a problem ---------- */
     function openReport() {
+        setReportPhoto(null); setPhotoSource(null); setAutoNote(null); setKeepReportPhoto(false); setReportNotes('');
         setRequestedField(undefined);
         setReportEdgeId(null);
         setReportAsset(null);
@@ -1088,9 +1069,10 @@ function ResidentPageContent() {
         setRequestedField(observationFields(barrier.target_type).some(f=>f.key===barrier.field)?barrier.field:undefined);
         setReportEdgeId(edge?.id??null);setReportAsset(asset);setReportPoint(barrier.point);setSelectedKind('check_requested');
         setReportNotes('Please check '+(CONDITION_LABELS[barrier.field]??barrier.field)+' at '+barrier.name+' — '+barrier.reason+'. Information requested; not a confirmed defect.');
-        setReportPhoto(null);setAutoNote(null);setReportMsg(null);setSearchOpen(false);setShowReportHistory(false);setShowReportModal(true);
+        setReportPhoto(null);setKeepReportPhoto(false);setPhotoSource(null);setAutoNote(null);setReportMsg(null);setSearchOpen(false);setShowReportHistory(false);setShowReportModal(true);
     }
     function openAssetReport(asset: WalkingAsset) {
+        setReportPhoto(null); setPhotoSource(null); setAutoNote(null); setKeepReportPhoto(false); setReportNotes('');
         setRequestedField(undefined);
         setReportEdgeId(null);
         if (asset.source === 'gtfs') return;
@@ -1131,16 +1113,16 @@ function ResidentPageContent() {
         }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
     }
 
-    /* A photo reading picks the category and writes the details, unless the person already typed their own. */
-    function applyPhotoReading(reading: PhotoReading) {
-        if (!reading.kind) return;
-        setSelectedKind(previous => previous ?? reading.kind);
-        const text = photoDescription(reading, reportEdge?.name);
-        if (text && (!reportNotes.trim() || reportNotes === autoNote)) {
+    function applyPhotoReading(cue: AuditCue, source: DraftSource) {
+        const suggestion = auditCues[cue];
+        chooseReportKind(suggestion.kind);
+        setPhotoSource(source);
+        if (!reportNotes.trim() || reportNotes === autoNote) {
+            const text = cueDescription(cue, language);
             setReportNotes(text);
             setAutoNote(text);
         }
-        buzz();
+        setReportMsg(language === 'ms' ? 'Semak kategori dan catatan sebelum menghantar.' : 'Review the category and notes before submitting.');
     }
 
     function updateDeviceHazards(next: DeviceHazard[]) {
@@ -1169,25 +1151,26 @@ function ResidentPageContent() {
         setReportMsg(null);
         setIsSubmittingReport(true);
         const [lat, lng] = reportPoint;
+        const reportDescription = [photoSource ? `Photo-assisted (${photoSource === 'device' ? 'on-device model' : 'Microsoft Foundry'}), reviewed by reporter.` : '', reportNotes.trim()].filter(Boolean).join(' ');
         const observation = selectedKind === 'shade_correction' && shadeChange && observedAt
             ? { shade_change: shadeChange, observed_at: observedAt } : {};
         try {
             if (IS_PAGES_PREVIEW) {
                 updateDeviceHazards([{ id: crypto.randomUUID(), lat, lng, category: issueLabel[selectedKind], kind: selectedKind,
-                    description: reportNotes.trim(), ...observation, created_at: new Date().toISOString(),
+                    description: reportDescription, ...observation, created_at: new Date().toISOString(),
                     location: reportAsset?.name ?? reportEdge?.name ?? 'Mapped footpath', dataset: sourceWalkingData?.dataset_id,
                     ...(reportAsset ? {asset_id:reportAsset.id}:{edge_id:reportEdge?.id}),
-                    ...(reportPhoto ? { photo: reportPhoto } : {}) },
+                    ...(reportPhoto && keepReportPhoto ? { photo: reportPhoto } : {}) },
                 ...deviceHazards]);
                 setReportMsg(t('Saved on this device'));
                 speak(language === 'ms' ? 'Laporan anda disimpan pada peranti ini.' : 'Your report was saved on this device.');
             } else {
                 const { hazard, report } = await submitReport({
-                    area_id: area, edge_id: reportAsset ? undefined : reportEdge?.id, asset_id: reportAsset?.id, lat, lng, kind: selectedKind, description: reportNotes, ...observation, ...(selectedKind==='check_requested' && requestedField?{requested_field:requestedField}:{}),
+                    area_id: area, edge_id: reportAsset ? undefined : reportEdge?.id, asset_id: reportAsset?.id, lat, lng, kind: selectedKind, description: reportDescription, ...observation, ...(selectedKind==='check_requested' && requestedField?{requested_field:requestedField}:{}),
                 });
                 setHazards(previous => [...previous, hazard]);
                 setReports(previous => [report, ...previous]);
-                const receipt: Record<string, string | true> = { ...reportReceipts, [String(report.id)]: reportPhoto ?? true };
+                const receipt: Record<string, string | true> = { ...reportReceipts, [String(report.id)]: (keepReportPhoto && reportPhoto) || true };
                 try { localStorage.setItem(receiptKey(area), JSON.stringify(receipt)); }
                 catch {
                     // A large image can exhaust the local quota. Retain the report ID for status updates.
@@ -1201,7 +1184,7 @@ function ResidentPageContent() {
             }
             setReportNotes('');
             setRequestedField(undefined);setAutoNote(null);
-            setReportPhoto(null);
+            setReportPhoto(null);setKeepReportPhoto(false);setPhotoSource(null);
             setReportPoint(null);
             setReportEdgeId(null);
             setObservedTime('');
@@ -1633,7 +1616,7 @@ function ResidentPageContent() {
                                 {noRoute&&<JourneyBarriers barriers={plan?.barriers??[]} onCheck={openRouteCheck} onFocus={focusWalkPoint}/>}
                                 {errands&&noRoute&&<button type="button" className="tg-btn" onClick={()=>setShowErrands(true)}>Edit stops and time budget</button>}
                                 {errands&&plan&&activeRoute&&<ErrandItinerary route={activeRoute} compared={plan.compared_itineraries} language={language} onEdit={()=>setShowErrands(true)} onFocus={focusWalkPoint}/>}
-                                {!errands&&plan&&activeRoute&&<RouteComparison routes={plan.routes} modes={visibleModes} chosen={shownMode} fastest={fastest} night={isNight} language={language} recommended={plan.recommended}
+                                {!errands&&plan&&activeRoute&&<RouteComparison routes={plan.routes} modes={visibleModes} chosen={shownMode} fastest={fastest} night={isNight} language={language} recommended={plan.recommended} explanation={plan.explanation}
                                     onChoose={mode=>{chooseMode(mode);setMapFocus(undefined);}}/>}
                                 {activeRoute&&<>
                                     <button type="button" className="tg-review-link" onClick={()=>setRoutePanel('access')}>
@@ -1975,14 +1958,21 @@ function ResidentPageContent() {
             {showReportHistory && <Sheet title={t('Report history')} language={language} onClose={() => setShowReportHistory(false)}>
                 {reportMsg && <p className="tg-note mb-3" role="status">{reportMsg}</p>}
                 <ReportHistory reports={reports} mine={myReports} deviceReports={deviceHazards} preview={IS_PAGES_PREVIEW} language={language}
-                    onNew={openReport} onRemove={id => {
+                    onNew={openReport} onRemovePhoto={id => {
+                        try {
+                            if (IS_PAGES_PREVIEW) updateDeviceHazards(deviceHazards.map(item => item.id === id ? {...item, photo: undefined} : item));
+                            else {
+                                const next = {...reportReceipts, [id]: true as const}; localStorage.setItem(receiptKey(area), JSON.stringify(next)); setReportReceipts(next);
+                            }
+                        } catch { setReportMsg('Could not remove the photo from this device.'); }
+                    }} onRemove={id => {
                         try { updateDeviceHazards(deviceHazards.filter(report => report.id !== id)); setReportMsg(null); }
                         catch { setReportMsg('Could not remove the saved report.'); }
                     }} />
             </Sheet>}
 
             {showReportModal && (
-                <Sheet title={t(selectedKind==='check_requested'?'Request a field check':'Report a problem')} onClose={() => setShowReportModal(false)} language={language}>
+                <Sheet title={t(selectedKind==='check_requested'?'Request a field check':'Report a problem')} onClose={() => { setShowReportModal(false); setReportPhoto(null); setKeepReportPhoto(false); }} language={language}>
                     <form className="tg-stack tg-report-form" onSubmit={event => { event.preventDefault(); void submitCapexDefect(); }}>
                         <fieldset>
                             <legend className="tg-label mb-2">{t('What happened?')}</legend>
@@ -2004,6 +1994,8 @@ function ResidentPageContent() {
                                 </div>
                             </details>
                         </fieldset>
+                        {relatedCases.length > 0 && <aside className="tg-note" aria-label="Potentially related reports"><strong>{language === 'ms' ? 'Laporan berkaitan di lokasi ini' : 'Possibly related at this location'}</strong>
+                            <ul>{relatedCases.map(item => <li key={item.id}>#{String(item.id).slice(0, 12)} · {item.checked_at ? t('Checked') : t('Reported')}{item.created_at && ` · ${new Date(item.created_at).toLocaleDateString(language === 'ms' ? 'ms-MY' : 'en-MY', {timeZone: 'Asia/Kuala_Lumpur'})}`}</li>)}</ul></aside>}
                         {selectedKind==='check_requested' && <p className="tg-note">Ask a reviewer to confirm this mapped condition. A request is not an observed hazard and does not block the route by itself.</p>}
                         <div className="tg-report-location">
                             <p className="tg-label">{t('Incident location')}</p>
@@ -2040,12 +2032,17 @@ function ResidentPageContent() {
                                     onChange={event => setObservedTime(event.target.value)} />
                             </label>
                         </div>}
-                        <details className="tg-details">
-                            <summary>{t('More details (optional)')}</summary>
+                        <details className="tg-details" open={searchParams.has('auditEdge') || searchParams.has('auditAsset') || undefined}>
+                            <summary>{language === 'ms' ? 'Foto, bantuan AI dan catatan' : 'Photo, AI assistance and notes'}</summary>
                             <div className="tg-stack">
-                                <HazardPhotoInput photo={reportPhoto} onPhoto={setReportPhoto} onReading={applyPhotoReading} language={language}
-                                    kindLabel={kind => t(kind ? issueLabel[kind] : 'Report a problem')} />
-                                {reportPhoto && <p className="tg-small">{t('Photo saved on this device.')}</p>}
+                                <HazardPhotoInput photo={reportPhoto} onPhoto={setReportPhoto} onUse={applyPhotoReading} language={language} area={area}
+                                    onNote={text => setReportNotes(previous => [previous.trim(), text].filter(Boolean).join(' ').slice(0, 500))}
+                                    keep={keepReportPhoto} onKeep={setKeepReportPhoto} target={reportAsset ? (reportAsset.kind === 'entrance' ? 'entrance' : 'facility') : reportEdge?.is_crossing ? 'crossing' : 'path'}
+                                    kindLabel={kind => t(issueLabel[kind])} />
+                                {photoSource && <button type="button" className="tg-text-action" onClick={() => {
+                                    if (reportNotes === autoNote) setReportNotes('');
+                                    setPhotoSource(null); setAutoNote(null); setSelectedKind(null);
+                                }}>{language === 'ms' ? 'Kosongkan cadangan AI' : 'Clear AI suggestion'}</button>}
                                 <label className="tg-label">{t('Notes (optional)')}<textarea className="tg-input mt-1" value={reportNotes} maxLength={500}
                                     onChange={event => setReportNotes(event.target.value)} /></label>
                             </div>

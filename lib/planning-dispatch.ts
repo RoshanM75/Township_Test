@@ -11,6 +11,8 @@ import { solarModel, type ShadeDataset } from './solar-shade.ts';
 import {planSidequest,type QuestRequest} from './sidequest.ts';
 import {planIndoorJourney,type IndoorRequest} from './indoor-routing.ts';
 
+import {optimizeRepairs,type RepairRequest} from './repair-optimizer.ts';
+
 export interface PlanningSnapshot {
     nodes: PathNode[];
     edges: PathEdge[];
@@ -41,7 +43,7 @@ export interface DepartureOption {
     unknownSeconds: number;
 }
 
-export type PlanningCommand = SearchCommand | { type: 'impact'; request: ImpactRequest } | {
+export type PlanningCommand = SearchCommand | { type:'optimize';request:RepairRequest } | { type: 'impact'; request: ImpactRequest } | {
     type: 'departures';
     plan: SearchCommand;
     times: Array<{ departure: string; feels_like?: number | null }>;
@@ -60,7 +62,7 @@ export function dispatchPlan(snapshot:PlanningSnapshot,command:PlanningCommand){
 
 function dispatchWithin(snapshot: PlanningSnapshot, command: PlanningCommand) {
     const { nodes, edges, walking, hazards, shade, weather } = snapshot;
-    if(command.type!=='impact'&&command.type!=='departures'&&weather)command={...command,input:{...command.input,weather}};
+    if(command.type!=='optimize'&&command.type!=='impact'&&command.type!=='departures'&&weather)command={...command,input:{...command.input,weather}};
     const model = shade && solarModel(shade);
     switch (command.type) {
         case 'journey': {
@@ -85,6 +87,7 @@ function dispatchWithin(snapshot: PlanningSnapshot, command: PlanningCommand) {
         case 'indoor':
             if(!command.indoor)throw Error('Choose a building and floor destination.');
             return planIndoorJourney(snapshot,command.input,command.indoor,model);
+        case 'optimize': return optimizeRepairs(snapshot,command.request);
         case 'impact': return compareMaintenanceImpact(nodes,edges,walking,hazards,command.request,shade);
         case 'errands':
             if (!command.errands) throw Error('Choose your errands.');

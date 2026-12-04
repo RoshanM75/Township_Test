@@ -17,6 +17,8 @@ import PilotSources from '@/components/walking/PilotSources';
 import FieldSurveyWorklist from '@/components/walking/FieldSurveyWorklist';
 import ReviewerAccess, { useReviewerKey } from '@/components/review/ReviewerAccess';
 import CommunityReview from '@/components/review/CommunityReview';
+import SurveyWorkspace from '@/components/review/SurveyWorkspace';
+import { surveyAuditHref } from '@/lib/survey-priority';
 
 const Map = dynamic(() => import('@/components/map/InteractiveMap'), { ssr: false });
 const control = 'mt-1 min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-slate-900';
@@ -24,8 +26,12 @@ const button = 'min-h-11 rounded-xl bg-[#A4262C] px-4 py-3 font-bold text-white 
 
 function VerificationWorkspace({ area, initialTarget, initialType }: { area: PilotId; initialTarget: string; initialType: VerificationTarget }) {
     const router=useRouter();
-    const [reviewerKey, setReviewerKey] = useReviewerKey();
-    const [data, setData] = useState<WalkingData | null>(null);
+    const [reviewerKey, setReviewerKey, role] = useReviewerKey(area);
+    const canVerify=!!reviewerKey&&(role==='admin'||role==='reviewer');
+    const canRecord=canVerify||(!!reviewerKey&&role==='surveyor');
+    const canAssign=!!reviewerKey&&(role==='admin'||role==='maintenance');
+    const [records, setRecords] = useState<{data:WalkingData;scope:string}|null>(null);
+    const data = records?.scope===reviewerKey ? records.data : null;
     const [graph, setGraph] = useState<GraphData | null>(null);
     const [version, setVersion] = useState(0);
     const [message, setMessage] = useState('');
@@ -35,7 +41,6 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
     const [targetId, setTargetId] = useState(initialTarget);
     const [status, setStatus] = useState('reported');
     const [method, setMethod] = useState('site_visit');
-    const [reviewer, setReviewer] = useState('');
     const [observed, setObserved] = useState(() => malaysiaInput(new Date().toISOString()));
     const [reviewDate, setReviewDate] = useState(() => malaysiaInput(new Date(Date.now() + 90 * 86400000).toISOString()).slice(0, 10));
     const [source, setSource] = useState('');
@@ -43,12 +48,14 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
     const [values, setValues] = useState<Record<string, string>>({});
     const [asset, setAsset] = useState({ name: '', kind: 'destination' as AssetKind, category: 'other' as PlaceCategory, parent_id: '', lat: '', lng: '', source_ref: '' });
     useEffect(() => {
+        let current=true;
         async function refresh() {
-            try { const [g, d] = await Promise.all([loadGraph(area), loadWalkingData(area)]); setGraph(g); setData(d); }
-            catch (e) { setError(e instanceof Error ? e.message : 'Could not load records.'); }
+            try { const [g, d] = await Promise.all([loadGraph(area), loadWalkingData(area,reviewerKey)]); if(current){setGraph(g);setRecords({data:d,scope:reviewerKey});setError('');} }
+            catch (e) { if(current)setError(e instanceof Error ? e.message : 'Could not load records.'); }
         }
         void refresh();
-    }, [version,area]);
+        return ()=>{current=false;};
+    }, [version,area,reviewerKey]);
     const fields = observationFields(target);
     const targets = target === 'path' || target === 'crossing'
         ? (graph?.edges ?? []).filter(e => Boolean(e.is_crossing) === (target === 'crossing')).map(e => ({ id: String(e.id), name: `${e.name || 'Footpath'} · ${e.id}` }))
@@ -63,7 +70,7 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
             }
             const instant = fromMalaysiaInput(observed);
             if (!instant) throw new Error('Choose the observation time.');
-            await recordVerification({area_id:area, target_type: target, target_id: targetId, status, method, reviewer, observed_at: instant,
+            await recordVerification({area_id:area, target_type: target, target_id: targetId, status, method, observed_at: instant,
                 valid_until: status === 'verified' ? new Date(`${reviewDate}T23:59:59+08:00`).toISOString() : null,
                 source_ref: source, notes, attributes }, reviewerKey);
             setMessage('Observation saved. Refresh the walking planner to use the latest checks.'); setValues({}); setNotes(''); setVersion(v => v + 1);
@@ -87,8 +94,12 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
                 <nav className="flex gap-4 font-bold underline"><Link href={`/resident?area=${area}`}>Plan a walk</Link><Link href={`/dashboard?area=${area}`}>Maintenance</Link></nav>
             </header>
             <PilotSelector area={area} onChange={next=>router.replace(`?area=${next}`)}/>
+            <SurveyWorkspace area={area} data={data} graph={graph} reviewerKey={canAssign?reviewerKey:undefined} onObserve={(type,id)=>{
+                setTarget(type);setTargetId(id);setValues({});setNotes('');setSource('');setStatus('reported');
+                document.getElementById('evidence')?.focus();
+            }}/>
             <PilotSources area={area}/><FieldSurveyWorklist key={area} area={area}/>
-            <ReviewerAccess reviewerKey={reviewerKey} onKey={setReviewerKey} />
+            <ReviewerAccess area={area} reviewerKey={reviewerKey} onKey={setReviewerKey} />
             <CommunityReview area={area} reviewerKey={reviewerKey} />
             {error && <p role="alert" className="rounded-xl border border-red-400 bg-red-50 p-4 text-red-900">{error}</p>}
             {message && <p role="status" className="rounded-xl border border-green-400 bg-green-50 p-4 text-green-900">{message}</p>}
@@ -109,18 +120,19 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
                         <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Latitude<input required type="number" step="any" min={-90} max={90} className={control} value={asset.lat} onChange={e => setAsset({ ...asset, lat: e.target.value })} /></label>
                             <label className="text-sm font-semibold">Longitude<input required type="number" step="any" min={-180} max={180} className={control} value={asset.lng} onChange={e => setAsset({ ...asset, lng: e.target.value })} /></label></div>
                         <label className="block text-sm font-semibold">Source reference<input maxLength={500} className={control} value={asset.source_ref} onChange={e => setAsset({ ...asset, source_ref: e.target.value })} /></label>
-                        <button disabled={busy || !reviewerKey} className={button}>Save unverified mapped point</button>
+                        <button disabled={busy || !canVerify} className={button}>Save unverified mapped point</button>
                     </form>
                 </section>
                 <section className="rounded-2xl border border-slate-300 bg-white p-5">
-                    <h2 className="text-xl font-bold">Record an observation</h2>
+                    <h2 id="evidence" tabIndex={-1} className="text-xl font-bold">Record an observation</h2>
+                    {targetId&&<Link className="inline-flex min-h-11 items-center font-semibold underline" href={surveyAuditHref(area,target,targetId,data?.dataset_id)}>Photo-assisted report for this target</Link>}
                     <form onSubmit={saveObservation} className="mt-4 space-y-3">
                         <label className="block text-sm font-semibold">What was checked?<select className={control} value={target} onChange={e => { setTarget(e.target.value as VerificationTarget); setTargetId(''); setValues({}); }}>
                             {['path','crossing','entrance','facility'].map(t => <option key={t}>{t}</option>)}</select></label>
-                        <label className="block text-sm font-semibold">Target<select required className={control} value={targetId} onChange={e => { setTargetId(e.target.value); setValues({}); }}><option value="">Choose a mapped target</option>{targets.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-                        <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Status<select className={control} value={status} onChange={e => setStatus(e.target.value)}><option value="reported">Reported — not confirmed</option><option value="verified">Verified observation</option><option value="unverified">Unverified information</option></select></label>
+                        <label className="block text-sm font-semibold">Target<select aria-label="Mapped verification target" required className={control} value={targetId} onChange={e => { setTargetId(e.target.value); setValues({}); }}><option value="">Choose a mapped target</option>{targets.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+                        <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Status<select className={control} value={status} onChange={e => setStatus(e.target.value)}><option value="reported">Reported — not confirmed</option>{canVerify&&<option value="verified">Verified observation</option>}<option value="unverified">Unverified information</option></select></label>
                             <label className="text-sm font-semibold">Method<select className={control} value={method} onChange={e => setMethod(e.target.value)}><option value="site_visit">Site visit</option><option value="photo_review">Photo review</option><option value="operator_record">Operator record</option><option value="osm_import">OSM information</option></select></label></div>
-                        <label className="block text-sm font-semibold">Auditor or team label<input required maxLength={80} className={control} value={reviewer} onChange={e => setReviewer(e.target.value)} /></label>
+                        <p className="text-sm">{canRecord?'Your signed-in staff identity is recorded with this observation.':reviewerKey?'Surveyors and verification reviewers can submit observations.':'Sign in above to submit observations.'}</p>
                         <label className="block text-sm font-semibold">Observed at (Malaysia)<input required type="datetime-local" className={control} value={observed} onChange={e => setObserved(e.target.value)} /></label>
                         {status === 'verified' && <label className="block text-sm font-semibold">Review due<input required type="date" className={control} value={reviewDate} onChange={e => setReviewDate(e.target.value)} /><span className="mt-1 block text-xs font-normal text-slate-600">A review deadline, not a guarantee that conditions remain unchanged.</span></label>}
                         <fieldset className="grid grid-cols-1 gap-3 rounded-xl border border-slate-300 p-3 sm:grid-cols-2"><legend className="px-2 text-sm font-bold">Observed conditions — leave unknown fields blank</legend>
@@ -130,7 +142,7 @@ function VerificationWorkspace({ area, initialTarget, initialType }: { area: Pil
                         </fieldset>
                         <label className="block text-sm font-semibold">Evidence reference<input className={control} maxLength={500} value={source} onChange={e => setSource(e.target.value)} /></label>
                         <label className="block text-sm font-semibold">Notes<textarea className={control} maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)} /></label>
-                        <button disabled={busy || !data} className={button}>Save observation</button>
+                        <button disabled={busy || !data || !canRecord || (status==='verified'&&!canVerify)} className={button}>Save observation</button>
                     </form>
                 </section>
             </div>

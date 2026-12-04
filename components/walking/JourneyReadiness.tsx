@@ -7,7 +7,7 @@ import { CONDITION_LABELS,type ConditionState,type RouteBarrier } from '@/lib/ro
 import { malaysiaTimeLabel, residentText, type ResidentLanguage } from '@/lib/resident-language';
 
 export const stateNames: Record<ConditionState, string> = {
-    checked: 'Field-checked', reported: 'Reported', overdue: 'Review overdue',
+    checked: 'Current check', reported: 'Reported', overdue: 'Review overdue',
     mapped: 'Mapped', estimated: 'Estimated', unknown: 'Unknown',
 };
 
@@ -44,18 +44,18 @@ export default function JourneyReadiness({ route, readiness, language = 'en', fe
         <p className="tg-small">{snapshot ? 'Map snapshot — not a live condition check.' : unavailable ? 'Recent condition refresh unavailable. Review before leaving.' : fetchedAt ? 'Area feed received '+malaysiaTimeLabel(fetchedAt,language,true)+' MYT.' : 'Waiting for the latest area conditions.'}</p>
         <dl className="tg-readiness-grid">
             <div><dt>Journey time</dt><dd>{Math.ceil(route.total_min)} min</dd></div>
-            <div><dt>Step-free continuity</dt><dd>{readiness.stepFree === 'checked' ? 'Field-checked' : readiness.stepFree === 'barriers' ? 'Barrier recorded' : 'Needs checking'}</dd></div>
+            <div><dt>Step-free continuity</dt><dd>{readiness.stepFree === 'checked' ? 'Current check' : readiness.stepFree === 'barriers' ? 'Barrier recorded' : 'Needs checking'}</dd></div>
             <div><dt>Mapped roof cover</dt><dd>{readiness.mappedCoverPercent}%</dd></div>
             <div><dt>Longest without verified rest</dt><dd>{Math.ceil(route.longest_without_rest_min)} min</dd></div>
-            <div><dt>Arrival connection</dt><dd>{route.errand_returns && !route.start_asset_id ? 'Return to mapped start' : readiness.entranceChecked ? 'Field-checked' : 'Needs checking'}</dd></div>
-            <div><dt>Lift availability</dt><dd>{readiness.lift.value === undefined ? 'Not recorded' : (readiness.lift.value === true ? 'Recorded working' : 'Recorded unavailable')+' · '+stateNames[readiness.lift.state]}</dd></div>
+            <div><dt>Arrival connection</dt><dd>{route.errand_returns && !route.start_asset_id ? 'Return to mapped start' : readiness.entranceChecked ? 'Current check' : 'Needs checking'}</dd></div>
+            <div><dt>Lift availability</dt><dd>{readiness.lift.value === undefined ? (readiness.lift.state === 'reported' ? 'Awaiting confirmation' : 'Not recorded') : (readiness.lift.value === true ? 'Recorded working' : 'Recorded unavailable')+' · '+stateNames[readiness.lift.state]}</dd></div>
         </dl>
         {readiness.hours && <p className="tg-small"><Clock size={15} className="inline mr-1" aria-hidden />Arrival hours: {readiness.hours.open === null ? 'unknown' : (readiness.hours.open ? 'open' : 'closed')+' · '+readiness.hours.source}</p>}
         <details className="tg-details">
             <summary>Evidence and review dates</summary>
             <div className="tg-stack mt-2">
                 <ul className="tg-evidence-list">{(Object.entries(readiness.checks) as [ConditionState,number][]).map(([state, count]) => <li key={state}><span>{stateNames[state]}</span><strong>{count}</strong></li>)}</ul>
-                <p className="tg-small">Counts are individual condition fields, not a percentage of route safety. A mapped or estimated condition is not a current field check.</p>
+                <p className="tg-small">{t('Fields with current evidence')} · {t('Site visits')} {readiness.currentSources.site_visit} · {t('Photo reviews')} {readiness.currentSources.photo_review} · {t('Operator records')} {readiness.currentSources.operator_record}</p>
                 <p className="tg-small">Latest observation: {readiness.lastObservation ? malaysiaTimeLabel(readiness.lastObservation,language,true) : 'None recorded'} · Next review: {readiness.nextReview ? malaysiaTimeLabel(readiness.nextReview,language,true) : 'Not recorded'}</p>
             </div>
         </details>

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "appName": { "value": "townshipgo-pilot" },
+    "environmentId": { "value": "/subscriptions/YOUR-SUBSCRIPTION/resourceGroups/YOUR-GROUP/providers/Microsoft.App/managedEnvironments/YOUR-ENVIRONMENT" },
+    "identityId": { "value": "/subscriptions/YOUR-SUBSCRIPTION/resourceGroups/YOUR-GROUP/providers/Microsoft.ManagedIdentity/userAssignedIdentities/YOUR-IDENTITY" },
+    "image": { "value": "YOUR-REGISTRY.azurecr.io/townshipgo@sha256:YOUR-IMAGE-DIGEST" },
+    "registry": { "value": "YOUR-REGISTRY.azurecr.io" },
+    "databaseSecretUri": { "value": "https://YOUR-VAULT.vault.azure.net/secrets/townshipgo-database" }
+  }
+}

@@ -9,7 +9,7 @@ import ExportControls from './ExportControls';
 
 const Map = dynamic(() => import('@/components/map/InteractiveMap'), { ssr: false });
 const localDay = (date: string) => new Date(date).toLocaleDateString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short' });
-const hours = (value: number | null) => value === null ? '—' : `${value.toLocaleString('en-MY')} h`;
+const hours = (value: number | null) => value === null ? '—' : `${value.toLocaleString('en-MY',{maximumFractionDigits:1})} h`;
 
 export default function ActivityPanel({ area, reviewerKey, onOpenCase }: {
     area: PilotId; reviewerKey: string; onOpenCase: (id: string) => void;
@@ -26,6 +26,7 @@ export default function ActivityPanel({ area, reviewerKey, onOpenCase }: {
         return () => { cancelled = true; };
     }, [area, reviewerKey, days, refresh]);
     const summary = data?.days === days ? data : null;
+    const outcomes=summary?.field_outcomes;
     const [selected, setSelected] = useState<string | null>(null);
     return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
         <header className="flex flex-wrap items-end justify-between gap-3">
@@ -43,6 +44,15 @@ export default function ActivityPanel({ area, reviewerKey, onOpenCase }: {
         {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
         {!summary && !error && <p role="status">Loading pilot activity…</p>}
         {summary && <>
+            {outcomes&&<section className="rounded-xl bg-slate-50 border p-4 space-y-2" aria-label="Field results">
+                <h3 className="font-bold">Observed repair outcomes</h3>
+                <p>Median report to field verification <strong>{hours(outcomes.report_to_field_hours)}</strong> ({outcomes.verified_cases} physical cases).
+                    Median field verification to work completion <strong>{hours(outcomes.field_to_work_hours)}</strong> ({outcomes.work_cases} cases).</p>
+                <p>{outcomes.reinspections} repairs passed a follow-up field check in this period.</p>
+                {outcomes.paired_journeys?<p>Teams repeated {outcomes.paired_journeys} matched journeys. They newly reached {outcomes.distinct_gains} distinct destinations
+                    across {outcomes.newly_reached} journeys. {outcomes.newly_blocked} journeys became blocked.</p>:<p>No matched before-and-after field walks have been recorded for this period.</p>}
+                <p className="text-sm text-slate-600">Matched walks use the same endpoints, profile and time budget. These counts describe witnessed walks only.</p>
+            </section>}
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[['Reported', summary.reported], ['Checked', summary.checked], ['Fixed', summary.fixed], ['Field requests resolved',summary.resolved_field_checks], ['Dismissed', summary.dismissed],
                     ['Median time to check', hours(summary.median_check_hours)], ['Median time to fix', hours(summary.median_fix_hours)],

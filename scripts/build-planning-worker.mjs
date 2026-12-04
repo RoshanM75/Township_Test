@@ -2,7 +2,7 @@ import ts from 'typescript';
 import { mkdir,readFile,writeFile } from 'node:fs/promises';
 const root=new URL('../',import.meta.url),out=new URL('public/planning-worker/',root),offline=new URL('public/offline-planner/',root);
 await Promise.all([mkdir(out,{recursive:true}),mkdir(offline,{recursive:true})]);
-const worker=['kl-boundary','spatial-grid','city-routing','routing','pedestrian-world','pedestrian-geometry','comfort','solar-shade','route-shade','walking','walking-geometry','verification','path-anchors','report-status','place-details','route-conditions','journeys','errand-planner','place-goals','discovery-data','indoor-routing','sidequest','maintenance-impact','walk-tools','planning-dispatch','planning-entry'];
+const worker=['kl-boundary','spatial-grid','city-routing','routing','pedestrian-world','pedestrian-geometry','comfort','solar-shade','route-shade','walking','walking-geometry','verification','path-anchors','report-status','place-details','route-conditions','journeys','errand-planner','place-goals','discovery-data','indoor-routing','sidequest','maintenance-impact','repair-optimizer','walk-tools','planning-dispatch','planning-entry'];
 const extra=['planner-client','pilots','precinct','walking-profile','walk-library','walk-timeline','pedestrian-guidance','resident-language','map-detail','map-themes','neighbourhood-pack','neighbourhood-storage','offline-shell','offline-neighbourhood-map','offline-neighbourhood-app'];
 for(const name of [...worker,...extra]){
     const source=await readFile(new URL(`lib/${name}.ts`,root),'utf8');

@@ -12,6 +12,7 @@ import { pilotFromParams,isPilotAvailable,type PilotContext,type PilotId,PILOTS 
 import PilotSelector from './PilotSelector';
 import PilotSources from './PilotSources';
 import FieldSurveyWorklist from './FieldSurveyWorklist';
+import SurveyWorkspace from '../review/SurveyWorkspace';
 import PilotUnavailable from './PilotUnavailable';
 
 function PreviewContent({area}:{area:PilotId}) {
@@ -25,7 +26,7 @@ function PreviewContent({area}:{area:PilotId}) {
     return <main className="tg-workspace min-h-screen px-4 py-6 font-sans">
         <div className="mx-auto max-w-3xl space-y-6">
             <div className="tg-work-title"><div><p className="tg-work-kicker">TownshipGo · Path information</p><h1>Mapped places and verification coverage</h1><p>Explore the evidence behind the walking map.</p></div></div>
-            <FieldSurveyWorklist key={area} area={area}/><PilotSelector area={area} onChange={next=>router.replace(`?area=${next}`)}/>
+            <SurveyWorkspace area={area} data={data}/><FieldSurveyWorklist key={area} area={area}/><PilotSelector area={area} onChange={next=>router.replace(`?area=${next}`)}/>
             <PreviewNotice area={area}/>
             <nav className="tg-work-header-links"><Link href={`/resident?area=${area}`}>Plan a walk</Link><Link href="/">TownshipGo home</Link></nav>
             <p>{PILOTS[area].description} Mapped records and GIS-estimated approaches are separate from field checks. Required rest intervals need currently checked facilities.</p>
