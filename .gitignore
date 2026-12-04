@@ -47,3 +47,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Raw regional OSM extracts belong outside Git; commit only clipped source releases.
+*.osm.pbf

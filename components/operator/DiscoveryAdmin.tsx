@@ -10,7 +10,7 @@ import {applyIndoorSurvey} from '@/lib/indoor-survey';
 import type {PilotId} from '@/lib/pilots';
 import type {WalkingAsset} from '@/lib/walking';
 import type {PathEdge} from '@/lib/routing';
-import {IS_PAGES_PREVIEW} from '@/lib/site';
+import {IS_PAGES_PREVIEW,sitePath} from '@/lib/site';
 
 const input='w-full min-h-12 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base font-normal text-slate-900';
 const button='min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold disabled:opacity-45 inline-flex items-center justify-center gap-2';
@@ -102,6 +102,7 @@ export default function DiscoveryAdmin({area,reviewerKey}:{area:PilotId;reviewer
         <header className={card}><div className="flex items-start gap-3"><span className="rounded-xl bg-indigo-50 p-3 text-indigo-800"><Building2 aria-hidden/></span><div><h2 className="text-xl font-bold tracking-tight">Places & indoor data</h2><p className="mt-1 text-sm text-slate-600">Maintain useful local discovery and public building directories. Route checks are separate from recommendations.</p></div></div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Building directories',counts.buildings],['Known place floors',counts.floor_places],['Mapped floor changes',counts.transitions],['Mapped shop doors',counts.exact_doors]].map(([l,n])=><div key={l} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><strong className="block text-2xl font-bold text-slate-900">{n}</strong><small className="text-slate-600">{l}</small></div>)}</div>
             <p className="text-xs text-slate-600">Source map {data.catalogue.dataset_id}. Counts describe mapped data, not field-verified coverage.</p>
+            <p className="text-sm text-slate-600"><a className="font-semibold underline text-[#83243c]" href={sitePath('/osm-clipper.html')} target="_blank" rel="noreferrer">Prepare a regional OpenStreetMap PBF offline</a> — keeps complete local map geometry and exports smaller files for a versioned source refresh. It does not replace the live graph.</p>
             <div className="flex flex-wrap gap-2"><button className={button} type="button" onClick={exportGaps}><Download size={17}/>Indoor data gaps · CSV</button><button className={button} type="button" onClick={exportVenueGaps}><Download size={17}/>Venue data gaps · CSV</button></div>
         </header>
         <section className={card}><h3 className="font-bold flex items-center gap-2"><FileUp size={20}/>Validate a public floor-plan supplement</h3><p className="text-sm text-slate-600">Import geometry, units and floor labels in the documented JSON format. Only an exact door on an existing mapped same-floor corridor can become a routing anchor. Keep non-public rooms and personal data out of the file.</p>

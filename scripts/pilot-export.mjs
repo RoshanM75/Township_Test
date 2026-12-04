@@ -52,7 +52,7 @@ export function attachPilotDetails(bundle,supplement){
         assert.ok(paths.has(id),'Mapped path details reference another dataset.');
         for(const [field,value] of Object.entries(fields)){
             const valid=field==='shade_source'?value==='modelled':
-                ['has_tactile','audible_signal'].includes(field)?typeof value==='boolean':
+                ['has_tactile','audible_signal','has_kerb_ramp'].includes(field)?typeof value==='boolean':
                 field==='clear_width_m'?Number.isFinite(value)&&value>=.1&&value<=30:
                 ['shade_morning','shade_midday','shade_afternoon'].includes(field)&&Number.isFinite(value)&&value>=0&&value<=1;
             assert.ok(valid,`Invalid mapped path detail: ${field}.`);

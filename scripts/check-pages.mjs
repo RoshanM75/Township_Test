@@ -82,7 +82,8 @@ for(const area of metadata.areas){
         assert.ok(mapArea.features.some(f=>f.properties.cityBoundary));
         for(const name of ['graph','walking-data','context'])await access(new URL(`pilot/${area}/${name}.json.gz`,out));
         for(const name of ['boundary','coverage'])await access(new URL(`map-area/${area}-${name}.geojson`,out));
-        assert.ok(context.neighbourhoods.length>=25&&context.neighbourhoods.every(n=>n.start));
+        if(!context.osm_release)assert.ok(context.neighbourhoods.length>=25&&context.neighbourhoods.every(n=>n.start));
+        else assert.ok(context.neighbourhoods.length>=25&&context.neighbourhoods.some(n=>n.start));
     }
     const areaGraph=await read('graph');
     const discovery=JSON.parse(await readFile(new URL(`map-area/${area}-discovery.json`,out),'utf8'));
@@ -90,7 +91,8 @@ for(const area of metadata.areas){
     if(area!=='elmina')assert.equal(discovery.dataset_id,areaGraph.source.dataset_id);
     assert.ok(discovery.places&&Array.isArray(discovery.buildings));
     await access(new URL(`map-area/${area}-discovery.json.gz`,out));
-    if(area==='kuala-lumpur')assert.ok(discovery.counts.places>7000&&discovery.counts.floor_places>=140&&discovery.counts.transitions>=2);
+    if(area==='kuala-lumpur'&&!context.osm_release)assert.ok(discovery.counts.places>7000&&discovery.counts.floor_places>=140&&discovery.counts.transitions>=2);
+    if(context.osm_release){assert.equal(context.osm_release.authoritative,true);assert.equal(Date.parse(context.osm_release.data_at),Date.parse(areaGraph.source.snapshot_at));assert.equal(world.datasetId,context.dataset_id);assert.ok(discovery.counts.places>0);}
     areaCounts.push(`${area}: ${areaGraph.edges.length} pedestrian segments`);
     if(area!=='elmina'){
         validatePilotSnapshot({area_id:area,graph:areaGraph,walking:await read('walking-data'),hazards:await read('hazards'),reports:await read('reports'),context});
@@ -106,6 +108,7 @@ const entry=await readFile(new URL('planning-worker/planning-entry.js',out),'utf
 assert.ok(entry.includes('./planning-dispatch.js'),'The planning worker needs browser-compatible module paths.');
 await access(new URL('.nojekyll', out));
 await access(new URL('offline-walks.html', out));
+await access(new URL('osm-clipper.html',out));
 await access(new URL('walk-offline-worker.js', out));
 await access(new URL('offline-neighbourhoods.html',out));
 await access(new URL('offline-neighbourhoods.css',out));

@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { loadPagesPilot } from './pilot-export.mjs';
+import {loadCurrentPilot} from './osm-release-selection.mjs';
 import { createPreviewSnapshot } from './preview-snapshot.mjs';
 import { buildSurveyWorklist } from './survey-worklists.mjs';
 import { buildNeighbourhoodPack,packDefinitions } from './neighbourhood-packs.mjs';
@@ -21,7 +21,7 @@ for(const area of (exampleOnly?['elmina']:['kuala-lumpur','pasar-seni','um-campu
         execFileSync(process.execPath,['scripts/osm-to-graph.mjs','--in','precinct.json','--out-json',graphPath],{cwd:fileURLToPath(root),stdio:'inherit'});
         const raw=await read(new URL('precinct.json',root));
         bundle=createPreviewSnapshot(await read(new URL('.local/offline-graph.json',root)),raw,raw.osm3s?.timestamp_osm_base??'2026-10-18T18:50:06Z');
-    }else bundle=await loadPagesPilot(fileURLToPath(new URL(`data/${area}/bundle.json`,root)),area);
+    }else bundle=await loadCurrentPilot(area);
     if(!bundle)continue;
     const [world,basemap,shade,gaps,discovery]=await Promise.all([`${area}-world.json`,`${area}.geojson`,`${area}-shade.json`,`${area}-survey-gaps.geojson`,`${area}-discovery.json`].map(name=>read(new URL(`map-area/${name}`,pub))));
     // Preserve the indoor destination guard in the downloaded outdoor

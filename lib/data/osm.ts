@@ -8,7 +8,7 @@ import { KL_CORE_BOUNDS, PILOTS, pointInBounds, pointInPilot } from '../pilots.t
 
 export interface OsmElement { type: 'node'|'way'|'relation'; id: number; lat?: number; lon?: number; nodes?: number[];
     geometry?: Array<{lat:number;lon:number}>; center?:{lat:number;lon:number}; tags?:Record<string,string>;
-    members?:Array<{type:string;ref:number;geometry?:Array<{lat:number;lon:number}>}> }
+    members?:Array<{type:string;ref:number;role?:string;geometry?:Array<{lat:number;lon:number}>}> }
 export interface OsmSource { elements: OsmElement[]; osm3s?: { timestamp_osm_base?: string } }
 export function sourceId(area: PilotId, key: string, offset = PILOTS[area].asset_offset) {
     return String(offset + parseInt(createHash('sha256').update(`${area}:${key}`).digest('hex').slice(0,11),16));
@@ -65,7 +65,24 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
     bounds = area === 'pasar-seni' ? KL_CORE_BOUNDS : PILOTS[area].bounds) {
     const assets:WalkingAsset[]=[];const used=new Set<string>();
     const entranceElements=raw.elements.filter(e=>e.type==='node'&&e.tags?.entrance&&e.tags.entrance!=='no');
+    const entrancesByNode=new Map(entranceElements.map(e=>[e.id,e]));
+    const subwayByNode=new Map(raw.elements.filter(e=>e.type==='node'&&e.tags?.railway==='subway_entrance'&&Number.isFinite(e.lat)&&Number.isFinite(e.lon)&&!['no','private'].includes(e.tags.access??'')).map(e=>[e.id,e]));
+    const stopDoors=new Map<string,Map<number,OsmElement>>();
+    for(const relation of raw.elements){
+        if(relation.type!=='relation'||relation.tags?.public_transport!=='stop_area')continue;
+        const doors=relation.members?.flatMap(m=>m.type==='node'&&subwayByNode.has(m.ref)?[subwayByNode.get(m.ref)!]:[])??[];
+        if(!doors.length)continue;
+        for(const member of relation.members??[]){
+            const key=member.type+'/'+member.ref,lookup=stopDoors.get(key)??new Map<number,OsmElement>();
+            for(const d of doors)lookup.set(d.id,d);stopDoors.set(key,lookup);
+        }
+    }
+    const rawWays=new Map(raw.elements.filter(e=>e.type==='way').map(e=>[e.id,e]));
     const buildings=raw.elements.filter(e=>e.type==='way'&&e.tags?.building&&e.geometry&&e.nodes);
+    const endpoints=new Map<number,PathEdge[]>();
+    for(const edge of edges)for(const id of [edge.from_node,edge.to_node]){
+        const list=endpoints.get(id)??[];list.push(edge);endpoints.set(id,list);
+    }
     const searchable=new SpatialGrid<PathEdge>(.0025),buildingIndex=new SpatialGrid<OsmElement>(.0025);
     for(const edge of edges)if(edge.pedestrian_access!==false&&edge.kind!=='street')searchable.add(edge,padBounds(geometryBounds(edge.geometry),.001));
     for(const b of buildings)buildingIndex.add(b,geometryBounds(lineGeometry(b)));
@@ -73,7 +90,13 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
         .filter(edge=>{const edgeLevel=(edge as PathEdge & {level?:string}).level;return !level||!edgeLevel||edgeLevel===level;})
         .map(edge=>({edge,...projectPoint(edge.geometry,[p[1],p[0]])})).sort((a,b)=>a.distance-b.distance)[0];
     const make=(element:OsmElement,p:[number,number],kind:WalkingAsset['kind'],category:PlaceCategory,name:string,key:string,parent:string|null=null):WalkingAsset=>{
-        const t=element.tags??{},near=nearest(p,t.level),joined=near&&near.distance<=30?near:null;
+        const t=element.tags??{};
+        // Prefer a real shared original vertex over a merely nearby path.
+        // An exact source junction still requires a physical access check.
+        const exact=element.type==='node'&&kind==='entrance'?(endpoints.get(element.id)??[])
+            .filter(edge=>edge.pedestrian_access!==false&&edge.kind!=='street'&&(!t.level||!(edge as PathEdge&{level?:string}).level||(edge as PathEdge&{level?:string}).level===t.level))
+            .map(edge=>({edge,...projectPoint(edge.geometry,[p[1],p[0]])})).filter(a=>a.distance<=.7).sort((a,b)=>a.distance-b.distance||Number(a.edge.has_steps)-Number(b.edge.has_steps)||a.edge.id-b.edge.id)[0]:undefined;
+        const near=exact??nearest(p,t.level),joined=near&&near.distance<=30?near:null;
         const properties:Record<string,ObservationValue>={osm_type:element.type,osm_id:String(element.id),...(t.opening_hours?{opening_hours:t.opening_hours}:{}),
             ...(t.name?{osm_name:t.name}:{}),...(t['name:ms']?{name_ms:t['name:ms']}:{}),...(t['name:en']?{name_en:t['name:en']}:{}),...(t.ref?{station_ref:t.ref}:{}),
             ...(t.tourism?{tourism_type:t.tourism}:{}),
@@ -81,7 +104,7 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
             ...(t.wheelchair?{osm_wheelchair:t.wheelchair}:{}),...(kind==='rest'?{has_seat:true}:{}),...(t.covered?{osm_covered:t.covered}:{}),
             ...(t.level?{osm_level:t.level}:{}), ...(t.amenity ? {osm_amenity:t.amenity}:{}), ...(t.shop?{osm_shop:t.shop}:{}),
             ...(['yes','public','permissive'].includes(t.access)?{public_access:'public'}:t.access==='customers'?{public_access:'customers'}:t.access==='destination'?{public_access:'destination'}:t.access==='permit'?{public_access:'permission'}:{}),
-            ...(t.fee==='yes'||t.fee==='no'?{fee:t.fee==='yes'}:{}),connection_model:joined?'nearest_mapped_path':'unconnected'};
+            ...(t.fee==='yes'||t.fee==='no'?{fee:t.fee==='yes'}:{}),...(exact?{shared_source_node:true}:{}),connection_model:joined?'nearest_mapped_path':'unconnected'};
         return {id:sourceId(area,key),external_id:`${area}:${key}`,parent_id:parent,kind,category,name,lat:p[0],lng:p[1],source:'osm',
             source_ref:`https://www.openstreetmap.org/${element.type}/${element.id}`,properties,edge_id:joined?.edge.id??null,edge_fraction:joined?.fraction??null,
             connection_distance_m:joined?.distance??null,anchor_lat:joined?.point[1]??null,anchor_lng:joined?.point[0]??null};
@@ -97,13 +120,15 @@ export function mappedAssets(raw:OsmSource, edges:PathEdge[], area:PilotId,
         if(kind==='destination'||kind==='transit'){
             place.edge_id=null;place.edge_fraction=null;place.connection_distance_m=null;place.anchor_lat=null;place.anchor_lng=null;
             const containing=element.nodes?element:buildingIndex.query([p[0],p[1],p[0],p[1]]).find(b=>contains(b.geometry!,p));
-            let doors=entranceElements.filter(e=>containing?.nodes?.includes(e.id)&&!['no','private'].includes(e.tags?.access??''));
+            // Multipolygon destinations retain their actual outer member
+            // way identities, allowing mapped public doors on those outlines.
+            const outerNodes=element.type==='relation'&&t.building?element.members?.flatMap(m=>
+                m.type==='way'&&['outer',''].includes(m.role??'')?rawWays.get(m.ref)?.nodes??[]:[]):undefined;
+            const entranceIds=new Set([...(containing?.nodes??[]),...(outerNodes??[])]);
+            let doors=[...entranceIds].flatMap(id=>{const e=entrancesByNode.get(id);return e&&!['no','private'].includes(e.tags?.access??'')?[e]:[];});
             if(kind==='transit'){
-                // A nearby metro entrance may serve a different station or paid concourse.
-                // Accept only an explicit common OSM stop_area, never proximity alone.
-                const stopAreas=raw.elements.filter(r=>r.type==='relation'&&r.tags?.public_transport==='stop_area'&&r.members?.some(m=>m.type===element.type&&m.ref===element.id));
-                const subways=raw.elements.filter(e=>e.type==='node'&&e.tags?.railway==='subway_entrance'&&Number.isFinite(e.lat)&&Number.isFinite(e.lon)
-                    &&!['no','private'].includes(e.tags.access??'')&&stopAreas.some(r=>r.members?.some(m=>m.type==='node'&&m.ref===e.id)));
+                // An actual common stop_area, never a nearby unrelated gate.
+                const subways=[...(stopDoors.get(element.type+'/'+element.id)?.values()??[])];
                 doors=[...doors,...subways.filter(e=>!doors.some(d=>d.id===e.id))];
             }
             assets.push(place);
