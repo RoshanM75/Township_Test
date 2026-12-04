@@ -6,9 +6,7 @@ import { requireReviewer } from '@/lib/server/reviewer';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        requireReviewer(request);
-        const report = await reviewReport(validateReportId((await params).id), requestArea(request),
-            validateReportCheck(await readJson(request)));
-        return json({ report });
+        const area=requestArea(request), actor=await requireReviewer(request,'verify',area);
+        return json({report: await reviewReport(validateReportId((await params).id),area,actor,validateReportCheck(await readJson(request)))});
     } catch (error) { return apiError(error); }
 }

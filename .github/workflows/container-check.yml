@@ -1,0 +1,46 @@
+name: Check private server image
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/azure/**'
+      - '.github/workflows/container-check.yml'
+      - 'next.config.ts'
+      - 'package*.json'
+      - 'db/schema.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Disposable Compose service in this job only.
+      DATABASE_URL: postgresql://township:township_local@db:5432/township
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build server locally on the runner
+        run: docker build -f deploy/azure/Dockerfile -t townshipgo-ci:pilot .
+      - name: Seed disposable database through the release image
+        run: |
+          docker compose up -d --wait db
+          docker run --rm --network townshipgo_default -e DATABASE_URL townshipgo-ci:pilot npm run db:setup
+      - name: Verify non-root server, PostGIS and archived demo
+        run: |
+          docker run -d --name townshipgo-smoke --network townshipgo_default -p 127.0.0.1:3400:3000 -e DATABASE_URL townshipgo-ci:pilot
+          test "$(docker exec townshipgo-smoke id -u)" != 0
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --max-time 10 http://127.0.0.1:3400/api/health > "$RUNNER_TEMP/township-health.json"
+          node -e 'const record=require(process.argv[1]); if(record.database !== "ok" || record.edges < 1) process.exit(1)' "$RUNNER_TEMP/township-health.json"
+          curl --fail --silent --show-error http://127.0.0.1:3400/demonstration > "$RUNNER_TEMP/township-demo.html"
+          grep -qi Bangsar "$RUNNER_TEMP/township-demo.html"
+      - name: Show failure and clean up disposable resources
+        if: always()
+        run: |
+          if docker inspect townshipgo-smoke >/dev/null 2>&1; then
+            docker logs --tail 30 townshipgo-smoke
+            docker rm -f townshipgo-smoke
+          fi
+          docker compose down --volumes

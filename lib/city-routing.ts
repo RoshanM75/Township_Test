@@ -29,7 +29,7 @@ export function walkingSearchBounds(command:SearchCommand):GeoBounds{
  * All profile rules, current observations, hazard targets, roof/shade/time
  * costs and rest/entrance anchors remain intact. */
 export function windowCitySnapshot(snapshot:PlanningSnapshot,command:PlanningCommand):PlanningSnapshot{
-    if(command.type==='impact')return snapshot;
+    if(command.type==='impact'||command.type==='optimize')return snapshot;
     const request=command.type==='departures'?command.plan:command;
     if(snapshot.walking.area_id!=='kuala-lumpur'&&request.type!=='sidequest')return snapshot;
     if(request.type==='indoor')return snapshot;

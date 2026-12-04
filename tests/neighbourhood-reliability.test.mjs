@@ -211,3 +211,15 @@ test('a real Bangsar model can compare a mapped stair connection, with no claims
     assert.ok(result.results[0].gained.length>0);
     assert.equal(walking.verifications.length,0);
 });
+
+test('readiness distinguishes site visits from institutional checks and pending reports of a working lift', () => {
+    const info=data(), request=input();
+    const route=planJourney(nodes,edges,info,request,[],null,['direct']).routes.direct;
+    info.verifications=info.verifications.map(r=>({...r,method:'operator_record'}));
+    info.verifications.push(record('entrance',101,{lift_available:false},{method:'operator_record'}),
+        record('entrance',101,{lift_available:true},{status:'reported',observed_at:'2026-11-16T00:00:00Z'}));
+    const summary=journeyReadiness(route,request.profile,request.needs,edges,info,[],[]);
+    assert.equal(summary.currentSources.site_visit,0);
+    assert.ok(summary.currentSources.operator_record>0);
+    assert.deepEqual(summary.lift,{state:'reported',value:false});
+});

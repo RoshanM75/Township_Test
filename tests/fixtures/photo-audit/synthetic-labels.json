@@ -1,0 +1,9 @@
+{
+  "dataset_id": "metric-arithmetic-fixture", "kind": "synthetic-fixture", "independently_labelled": true,
+  "records": [
+    {"id": "fixture-a", "expected": "steps"},
+    {"id": "fixture-b", "expected": "pooling_water"},
+    {"id": "fixture-c", "expected": "kerb_edge"},
+    {"id": "fixture-d", "expected": "abstain"}
+  ]
+}

@@ -147,7 +147,13 @@ export type RouteIssue =
     | { kind: 'start' | 'connection' | 'entrance' | 'closed' | 'needs' | 'distance' }
     | { kind: 'budget'; estimated_min: number; suggested_min: number };
 
+export type RecommendationFactor = 'evidence' | 'time' | 'comfort' | 'daylight' | 'lighting' | 'rain';
+export interface RouteRecommendation {
+    reason: RecommendationFactor | 'only' | 'same' | 'tie';
+    alternative?: Mode;
+}
 export interface JourneyPlan {
+    explanation?: RouteRecommendation;
     routes: Partial<Record<Mode, JourneyRoute>>;
     recommended: Mode | null;
     reasons: string[];

@@ -1,6 +1,13 @@
 # TownshipGo
 
-A pedestrian walking planner and footpath maintenance dashboard. Residents can choose personal walking requirements, plan around checked rest facilities and destination entrances, discover reachable places, and report path problems. Dated verification records explain which conditions are checked and which still need confirmation.
+TownshipGo helps people plan walks around mobility needs and helps facilities teams decide which repairs could reconnect everyday destinations. The [campus pilot kit](docs/imagine-cup/README.md) includes the working demonstration, methods, authorization model and field-validation protocol.
+
+| Try it locally | What to do |
+| --- | --- |
+| [/demonstration](http://localhost:3000/demonstration) | Switch between the archived Bangsar wheelchair network and a hypothetical step-free alternative. Inspect the three additional mapped places. |
+| [/dashboard?area=pasar-seni&demo=bangsar&section=impact](http://localhost:3000/dashboard?area=pasar-seni&demo=bangsar&section=impact) | Enter a budget and your own project costs. Compare a combined package with the current network for each origin and walking profile. |
+| [/verification?area=um-campus#survey](http://localhost:3000/verification?area=um-campus#survey) | Rank campus inspections, review the journeys behind a priority and export a field checklist. |
+| [/dashboard?area=um-campus&view=repairs](http://localhost:3000/dashboard?area=um-campus&view=repairs) | Sign in with an individually provisioned staff account to assign cases, record completed work and check outcomes. |
 
 The app now runs on **Next.js → API routes → PostgreSQL/PostGIS**. It uses free, open-source software and the included OpenStreetMap snapshot. No hosted database account, API key or database subscription is required for local development.
 
@@ -67,28 +74,28 @@ The [team design direction](docs/team-design-direction.md) maps the environmenta
 
 - Residents can add map waypoints, record a walk, or use an earlier GPS recording. The editor previews the selected public segment and lets them trim both ends. Shared submissions enter the review queue for their area. Time-stamped GPS fixes stay on the device.
 - In `/verification`, a reviewer can publish a screened suggestion, then record an in-person check and public access hours. A current field check lets walkers plan the shared route with their own requirements, rest intervals, and current hazards. Proposals with gaps stay in the review queue for mapping.
-- Residents can report paths, crossings, lift outages, unavailable facilities and incorrect place details. In `/dashboard`, a reviewer records the responsible team and what they checked, then marks the repair fixed after confirming it. The resident report history shows each date. Checked outages can change the available routes, and affected active and saved walks show an update.
+- Residents can report barriers at mapped paths, crossings and facilities. The facilities team assigns the case and records the work. Physical repairs require a new site inspection on the same target before the routing restriction clears. Residents can see the dates in their report history. [Case workflow](docs/imagine-cup/repair-verification.md)
 - GitHub Pages includes the place data, route editor and device drafts. Sharing, review and live maintenance require the Next.js server and PostGIS.
 
 ### Operator workspace
 
-Open `/dashboard`, select the pilot and enter the reviewer key.
+Open `/dashboard`, select the pilot and sign in with your individual staff credential.
 
 - **Maintenance queue** lists open cases by severity, overdue work, related reports and waiting time. An operator can assign a team, record a due date and link an existing work order. The assignment history records each handoff. Residents see the responsible team and report status.
 - **Access and responsibility** shows mapped paths and facilities with incomplete, expired or upcoming checks. Search by name, team or map ID, select the target and record its responsible team with an asset-register or handover reference. New reports on the exact target inherit that team. Use the target’s verification link to record field observations.
 - **Activity and exports** tracks reported, checked, fixed and dismissed events over 7, 30 or 90 days. It shows median time from report to check or fix, the current workload by team, and repeat reports on the same target. Each event counts in the period when it occurred. Access coverage counts the latest, current evidence for each checklist field, including confirmed barriers.
 
-CSV, GeoJSON and JSON downloads are available for cases and access checks. Case downloads include open cases and events in the selected period. Check downloads cover the pilot inventory as of export time. Integration clients use `GET /api/operator/activity` and `GET /api/operator/export?area=pasar-seni&dataset=cases&format=json&days=30` with the server reviewer key as a Bearer token. Use `dataset=checks` for the access inventory. The machine-readable exports include a schema version, the pilot and the map revision. Free-text report and audit notes stay outside these downloads.
+CSV, GeoJSON and JSON downloads are available for cases and access checks. Case downloads include open cases and events in the selected period. Check downloads cover the pilot inventory as of export time. Integration clients use `GET /api/operator/activity` and `GET /api/operator/export?area=pasar-seni&dataset=cases&format=json&days=30` with an area-authorized individual staff credential as a Bearer token. Use `dataset=checks` for the access inventory. The machine-readable exports include a schema version, the pilot and the map revision. Free-text report and audit notes stay outside these downloads.
 
 Run `npm run db:setup` to apply the operator tables to an existing server. GitHub Pages still serves the public pilot maps and source data. Live assignments, reporting history, and operator exports use PostGIS.
 
 ### Database configuration
 
-The app and setup scripts default to the development database created by Compose. Copy `.env.example` to `.env.local` to set `TOWNSHIP_REVIEW_KEY` or override `DATABASE_URL`. Both values stay on the Next.js server. Enter the reviewer key in the maintenance or verification page to enable review actions in that tab.
+The app and setup scripts default to the development database created by Compose. Copy `.env.example` to `.env.local` to override the server-only `DATABASE_URL`. After migration, an authorized database operator can claim a pilot and issue individual, expiring staff credentials. [Staff access and operations](docs/imagine-cup/institutional-access.md)
 
 The default password in Compose is for local development. If you customize the database user/password/port, keep your Compose settings and `DATABASE_URL` consistent. Restart Next.js after changing the connection string. Docker Compose reads exported variables or `.env`; the Node scripts also read `.env.local`.
 
-The schema update adds the review records to the database selected by `DATABASE_URL`. The reviewer key provides shared pilot-team access. An operator deployment can replace it with individual accounts and area-level roles.
+The additive migration retains existing review records. Staff actions are scoped to the managing institution and its pilot areas. Existing shared keys must be retired when upgrading.
 
 ## Pedestrian data
 
@@ -126,9 +133,11 @@ flowchart LR
 - `POST /api/verifications` appends a validated observation to a path, crossing, entrance or facility.
 - `GET /api/reports?status=open` returns the maintenance queue; `status=all` includes fixed reports.
 - `POST /api/reports` creates a report from `{ lat, lng, kind, description?, edge_id?, reported_by_proxy? }`.
-- `POST /api/reports/:id/fix` marks the report and its linked hazard fixed.
+- `POST /api/reports/:id/fix` records work completion for a checked physical case. The routing restriction stays active.
+- `POST /api/reports/:id/reinspect` accepts a matching current site observation made after the work, closes the case and clears its linked hazard.
+- `POST /api/reports/:id/journey-checks` records a witnessed outcome. A follow-up must match the baseline origin, destination, profile and budget.
 
-PostGIS verifies that reports are within 150 metres of a mapped pedestrian path. The server derives the category, severity and cost estimate. Creating a report writes both records in one transaction; marking it fixed updates both in one transaction. Fixing one report leaves other open reports on the same edge intact.
+PostGIS verifies that reports are within 150 metres of a mapped pedestrian path. The server derives the category and severity. A new physical repair has an unknown cost until an operator supplies an estimate. Creating the report and its routing hazard is atomic. Accepting its reinspection clears only that case’s hazard.
 
 The dashboard starts empty. It no longer substitutes invented maintenance reports when the database is empty or unavailable.
 

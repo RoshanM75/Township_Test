@@ -1,7 +1,8 @@
 import 'server-only';
 import { getPool } from './postgres.ts';
 import { RequestError, type NewReport, type validateReportCheck } from './validation.ts';
-import { estimateDefectCost } from '../scoring.ts';
+import { physicalRepair } from '../repair-evidence.ts';
+import { currentRepairEvidence } from './repair-evidence.ts';
 import type { HazardKind } from '../routing.ts';
 import type { PilotId } from '../pilots.ts';
 import { pilotContext } from './pilots.ts';
@@ -48,17 +49,19 @@ export async function readHazards(area: PilotId = 'elmina') {
 
 const REPORT_FIELDS = `id::text, hazard_report_id::text, edge_id::float8 AS edge_id,
     lat, lng, kind, description, category, severity, location_name, estimated_cost_rm,
-    reported_by_proxy, status, created_at, asset_id::text, checked_at, fixed_at, dismissed_at, responsible_team, review_note, observed_at, shade_change, map_updated_at, requested_field`;
+    reported_by_proxy, status, created_at, asset_id::text, checked_at, fixed_at, dismissed_at, responsible_team, review_note, observed_at, shade_change, map_updated_at, requested_field, work_completed_at, duplicate_of::text`;
 
-const OPERATOR_REPORT_FIELDS = `${REPORT_FIELDS}, due_on::text, work_order_ref, assignment_version`;
+const PUBLIC_REPORT_FIELDS = REPORT_FIELDS.replace('kind, description', 'kind, NULL::text AS description')
+    .replace('responsible_team, review_note', 'responsible_team, NULL::text AS review_note');
+const OPERATOR_REPORT_FIELDS = `${REPORT_FIELDS}, due_on::text, work_order_ref, assignment_version, before_observation_id::text, after_observation_id::text, reviewed_by, work_completed_by, rechecked_by`;
 
 export async function readReports(includeFixed = false, area: PilotId = 'elmina', forOperator = false) {
-    const { rows } = await getPool().query<MaintenanceDefect>(`SELECT ${forOperator ? OPERATOR_REPORT_FIELDS : REPORT_FIELDS} FROM defect_reports
+    const { rows } = await getPool().query<MaintenanceDefect>(`SELECT ${forOperator ? OPERATOR_REPORT_FIELDS : PUBLIC_REPORT_FIELDS} FROM defect_reports
         WHERE ($1::boolean OR status <> 'fixed') AND area_id=$2 ORDER BY created_at DESC, id DESC`, [includeFixed, area]);
     return rows;
 }
 
-export async function createReport(report: NewReport) {
+export async function createReport(report: NewReport, options: { surveyDataset?:string } = {}) {
     const client = await getPool().connect();
     try {
         await client.query('BEGIN');
@@ -90,6 +93,25 @@ export async function createReport(report: NewReport) {
         const location = asset?.name || edge?.name || `${edge?.is_crossing ? 'Crossing' : 'Walkway'} #${edge?.id}`;
         const description = report.description || `${problem.label} reported on ${location}`;
         const target = reportTarget({ edge_id: edge ? Number(edge.id) : null, asset_id: asset?.id });
+        if(options.surveyDataset && target && report.kind==='check_requested' && report.requested_field){
+            // Serialize retries from survey operators. Resident reports still keep their independent histories.
+            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+                [[area,target.target_type,target.target_id,report.requested_field].join(':')]);
+            const revision=await client.query('SELECT value FROM app_metadata WHERE key=$1 FOR SHARE',[`pilot:${area}:revision`]);
+            if(revision.rows[0]?.value!==options.surveyDataset)throw new RequestError('The pilot dataset changed. Refresh the survey worklist.',409);
+            const checks=await client.query(`SELECT status,valid_until>NOW() AS current FROM verification_records
+                WHERE area_id=$1 AND target_type=$2 AND target_id=$3 AND attributes ? $4 AND observed_at<=NOW()
+                ORDER BY observed_at DESC,created_at DESC,id DESC LIMIT 1`,[area,verificationType,target.target_id,report.requested_field]);
+            if(checks.rows[0]?.status==='verified'&&checks.rows[0]?.current)throw new RequestError('This field already has a current check. Refresh the worklist.',409);
+            const existing=await client.query(`SELECT ${OPERATOR_REPORT_FIELDS} FROM defect_reports WHERE area_id=$1
+                AND status<>'fixed' AND kind='check_requested' AND requested_field=$2
+                AND CASE WHEN $3='asset' THEN asset_id=$4::bigint ELSE asset_id IS NULL AND edge_id=$4::bigint END
+                ORDER BY created_at,id LIMIT 1 FOR UPDATE`,[area,report.requested_field,target.target_type,target.target_id]);
+            if(existing.rows[0]){
+                await client.query('COMMIT');
+                return {report:existing.rows[0],hazard:null};
+            }
+        }
         const responsibility = target ? await responsibilityAt(client, area, target) : null;
         const { rows: hazards } = await client.query(`INSERT INTO hazard_reports(edge_id, lat, lng, kind, area_id, asset_id)
             VALUES ($1, $2, $3, $4, $5, $6)
@@ -99,9 +121,9 @@ export async function createReport(report: NewReport) {
             (hazard_report_id, edge_id, lat, lng, kind, description, category, severity, location_name,
              estimated_cost_rm, reported_by_proxy, area_id, asset_id, responsible_team, assignment_version, observed_at, shade_change, requested_field)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-            RETURNING ${REPORT_FIELDS}`,
+            RETURNING ${options.surveyDataset ? OPERATOR_REPORT_FIELDS : REPORT_FIELDS}`,
         [hazards[0].id, edge?.id ?? null, lat, lng, report.kind, description, problem.category, problem.severity, location,
-            report.kind === 'check_requested' || report.kind === 'details_outdated' || report.kind === 'lift_out' || report.kind === 'shade_correction' ? 0 : estimateDefectCost(report.kind, edge?.length_m),
+            physicalRepair(report.kind) ? null : 0,
             report.reported_by_proxy, area, asset?.id ?? null, responsibility?.team ?? null, responsibility ? 1 : 0, report.observed_at ?? null, report.shade_change ?? null,report.requested_field??null]);
         if (responsibility) await recordAssignment(client, { ...defects[0], assignment_version: 1 }, 'responsibility');
         await client.query('COMMIT');
@@ -114,7 +136,7 @@ export async function createReport(report: NewReport) {
     }
 }
 
-export async function reviewReport(id: string, area: PilotId, check?: ReturnType<typeof validateReportCheck>) {
+export async function reviewReport(id: string, area: PilotId, actor: {id:string; display_name:string}, check?: ReturnType<typeof validateReportCheck>) {
     const client = await getPool().connect();
     try {
         await client.query('BEGIN');
@@ -126,18 +148,28 @@ export async function reviewReport(id: string, area: PilotId, check?: ReturnType
             return old;
         }
         if (!check && !old.checked_at) throw new RequestError('Check the report before marking it fixed.', 409);
+        if (!check && physicalRepair(old.kind)) {
+            if (!old.work_completed_at) await client.query('UPDATE defect_reports SET work_completed_at=NOW(), work_completed_by=$2 WHERE id=$1',[id,actor.id]);
+            const {rows:[pending]}=await client.query<MaintenanceDefect>(`SELECT ${OPERATOR_REPORT_FIELDS} FROM defect_reports WHERE id=$1`,[id]);
+            await client.query('COMMIT');
+            return pending;
+        }
+        const beforeId=check && !check.dismiss && physicalRepair(old.kind) ? await currentRepairEvidence(client,area,old,false) : null;
         const shadeReview = check && !check.dismiss && old.kind === 'shade_correction';
         if (shadeReview) {
             if (!check.shade_result || !old.observed_at || !old.edge_id) throw new RequestError('Choose the shade or cover condition you checked.');
             const { rows: [target] } = await client.query<{ is_crossing: boolean }>(
                 'SELECT is_crossing FROM path_edges WHERE id=$1 AND area_id=$2 FOR SHARE', [old.edge_id, area]);
             if (!target) throw new RequestError('The reported segment is unavailable.', 409);
+            const validityDays=check.shade_result==='roof_removed'?90:30;
+            if(Date.now()-new Date(old.observed_at).getTime()>=validityDays*86400000)
+                throw new RequestError('This shade observation has expired. Record a new observation for the current condition.',409);
             const attributes = check.shade_result === 'roof_removed' ? { covered: false } : { shade_observed: Number(check.shade_result === 'shade') };
             await client.query(`INSERT INTO verification_records
-                (target_type,target_id,status,observed_at,valid_until,reviewer,method,source_ref,notes,attributes,area_id)
-                VALUES ($1,$2,'verified',$3,GREATEST($3::timestamptz,NOW()) + $4::interval,$5,'operator_record',$6,$7,$8,$9)`,
+                (target_type,target_id,status,observed_at,valid_until,reviewer,method,source_ref,notes,attributes,area_id,staff_actor_id)
+                VALUES ($1,$2,'verified',$3,$3::timestamptz + $4::interval,$5,'operator_record',$6,$7,$8,$9,$10)`,
             [target.is_crossing ? 'crossing' : 'path', old.edge_id, old.observed_at,
-                check.shade_result === 'roof_removed' ? '90 days' : '30 days', check.team, `report:${id}`, check.note, JSON.stringify(attributes), area]);
+                `${validityDays} days`, actor.display_name, `report:${id}`, check.note, JSON.stringify(attributes), area,actor.id]);
         }
         // A request asks for evidence, not confirmation of a defect. Resolve
         // it only with a real, current observation of the specified target.
@@ -156,8 +188,8 @@ export async function reviewReport(id: string, area: PilotId, check?: ReturnType
             ? await client.query<MaintenanceDefect>(`UPDATE defect_reports SET checked_at=NOW(), responsible_team=COALESCE(responsible_team,$2), review_note=$3,
                 status=CASE WHEN $4 THEN 'fixed' ELSE status END, dismissed_at=CASE WHEN $4 THEN NOW() ELSE NULL END,
                 assignment_version=assignment_version + CASE WHEN $5 THEN 1 ELSE 0 END,
-                map_updated_at=CASE WHEN $6 THEN NOW() ELSE map_updated_at END
-                WHERE id=$1 RETURNING ${OPERATOR_REPORT_FIELDS}`, [id, check.team, check.note, check.dismiss, assign, Boolean(shadeReview||fieldRequest)])
+                before_observation_id=$7, reviewed_by=$8, map_updated_at=CASE WHEN $6 THEN NOW() ELSE map_updated_at END
+                WHERE id=$1 RETURNING ${OPERATOR_REPORT_FIELDS}`, [id, check.team, check.note, check.dismiss, assign, Boolean(shadeReview||fieldRequest||beforeId),beforeId,actor.id])
             : await client.query<MaintenanceDefect>(`UPDATE defect_reports SET status='fixed', fixed_at=NOW(),
                 map_updated_at=CASE WHEN EXISTS (
                     SELECT 1 FROM verification_records v WHERE v.area_id=defect_reports.area_id AND v.target_id=COALESCE(defect_reports.asset_id,defect_reports.edge_id)
@@ -176,6 +208,47 @@ export async function reviewReport(id: string, area: PilotId, check?: ReturnType
     } finally {
         client.release();
     }
+}
+
+export async function reinspectReport(id:string, area:PilotId, actorId:string) {
+    const client = await getPool().connect();
+    try {
+        await client.query('BEGIN');
+        const {rows:[report]} = await client.query<MaintenanceDefect>(`SELECT ${OPERATOR_REPORT_FIELDS} FROM defect_reports WHERE id=$1 AND area_id=$2 FOR UPDATE`,[id,area]);
+        if (!report) throw new RequestError('The report was not found.',404);
+        if (report.after_observation_id && report.fixed_at) { await client.query('COMMIT'); return report; }
+        if (!report.work_completed_at || report.status==='fixed') throw new RequestError('Record completed physical work before reinspection.',409);
+        const afterId=await currentRepairEvidence(client,area,report,true);
+        const {rows:[closed]}=await client.query<MaintenanceDefect>(`UPDATE defect_reports SET status='fixed', fixed_at=NOW(), map_updated_at=NOW(),
+            after_observation_id=$2, rechecked_by=$3 WHERE id=$1 RETURNING ${OPERATOR_REPORT_FIELDS}`,[id,afterId,actorId]);
+        await client.query("UPDATE hazard_reports SET status='fixed' WHERE id=$1 AND area_id=$2",[report.hazard_report_id,area]);
+        await client.query('COMMIT');
+        return closed;
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+}
+
+export async function linkDuplicate(id:string, originalId:string, area:PilotId, actorId:string) {
+    if (BigInt(originalId)>=BigInt(id)) throw new RequestError('Choose an earlier report as the original.');
+    const client=await getPool().connect();
+    try {
+        await client.query('BEGIN');
+        const {rows} = await client.query<MaintenanceDefect>(`SELECT ${OPERATOR_REPORT_FIELDS} FROM defect_reports WHERE id=ANY($1::bigint[]) AND area_id=$2 ORDER BY id FOR UPDATE`,[[id,originalId],area]);
+        const report=rows.find(row=>String(row.id)===id), original=rows.find(row=>String(row.id)===originalId);
+        if (!report || !original) throw new RequestError('Both cases must belong to this area.',404);
+        if(report.duplicate_of===originalId) { await client.query('COMMIT');return report; }
+        if (original.duplicate_of || original.status==='fixed' || report.checked_at || report.status==='fixed' || report.kind!==original.kind ||
+            report.asset_id!==original.asset_id || (!report.asset_id && report.edge_id!==original.edge_id) || report.requested_field!==original.requested_field) {
+            throw new RequestError('Only unreviewed repeats of the same open issue at the same target may be linked.',409);
+        }
+        const dependents=await client.query('SELECT 1 FROM defect_reports WHERE duplicate_of=$1 LIMIT 1',[id]);
+        if(dependents.rowCount) throw new RequestError('This case is already the original for other reports.',409);
+        const {rows:[linked]}=await client.query<MaintenanceDefect>(`UPDATE defect_reports SET duplicate_of=$2,status='fixed',reviewed_by=$3 WHERE id=$1 RETURNING ${OPERATOR_REPORT_FIELDS}`,[id,originalId,actorId]);
+        await client.query("UPDATE hazard_reports SET status='fixed' WHERE id=$1",[report.hazard_report_id]);
+        await client.query('COMMIT');
+        return linked;
+    } catch(error) {await client.query('ROLLBACK');throw error;}
+    finally {client.release();}
 }
 
 export async function databaseHealth() {

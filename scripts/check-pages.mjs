@@ -9,7 +9,7 @@ import { metres } from '../lib/walking-geometry.ts';
 const out = new URL('../out/', import.meta.url);
 const metadata = JSON.parse(await readFile(new URL('site-config.json', out), 'utf8'));
 const prefix = metadata.base_path;
-for (const route of ['', 'resident/', 'dashboard/', 'verification/']) {
+for (const route of ['', 'resident/', 'dashboard/', 'verification/', 'demonstration/']) {
     const html = await readFile(new URL(`${route}index.html`, out), 'utf8');
     assert.ok(html.includes('TownshipGo') || html.includes('Loading'), `Missing actual app HTML: ${route}`);
     const styles = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].map(m => /href="([^"]+)"/.exec(m[0])?.[1]).filter(Boolean);

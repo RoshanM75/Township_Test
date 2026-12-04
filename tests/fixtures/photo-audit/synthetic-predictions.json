@@ -1,0 +1,9 @@
+{
+  "dataset_id": "metric-arithmetic-fixture", "model": "synthetic predictions", "revision": "fixture-v1",
+  "records": [
+    {"id": "fixture-a", "decision": {"cue": "steps", "reason": "clear_view"}},
+    {"id": "fixture-b", "decision": {"cue": "obstruction", "reason": "clear_view"}},
+    {"id": "fixture-c", "decision": {"cue": null, "reason": "poor_view"}},
+    {"id": "fixture-d", "decision": {"cue": null, "reason": "unrelated_image"}}
+  ]
+}

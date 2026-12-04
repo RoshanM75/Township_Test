@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Check, Circle, ClipboardList, Plus } from 'lucide-react';
 import { residentText, type ResidentLanguage, type ResidentLabel } from '@/lib/resident-language';
+import { physicalRepair } from '@/lib/repair-evidence';
 import type { HazardKind } from '@/lib/routing';
 import { shadeChangeLabel, type ShadeChange } from '@/lib/shade-corrections';
 import type { MaintenanceDefect } from '@/lib/types';
@@ -29,9 +30,11 @@ function ReportTimeline({ report, language }: { report: MaintenanceDefect; langu
     const stages: { title: ResidentLabel; date?: string | null; done: boolean }[] = [
         { title: 'Reported', date: report.created_at, done: true },
         { title: 'Checked', date: report.checked_at, done: Boolean(report.checked_at) },
+        ...(report.work_completed_at ? [{title:'Work completed' as const,date:report.work_completed_at,done:true},
+            {title:'Reinspected' as const,date:report.fixed_at,done:Boolean(report.fixed_at)}] : []),
         ...((report.kind === 'shade_correction'||report.kind==='check_requested'||report.map_updated_at) && !report.dismissed_at ? [{ title: 'Map updated' as const, date: report.map_updated_at, done: Boolean(report.map_updated_at) }] : []),
-        report.dismissed_at ? { title: 'Dismissed', date: report.dismissed_at, done: true }
-            : { title: report.kind==='check_requested'?'Resolved':'Fixed', date: report.fixed_at, done: report.status === 'fixed' },
+        report.duplicate_of ? { title:'Linked to another case', done:true } : report.dismissed_at ? { title: 'Dismissed', date: report.dismissed_at, done: true }
+            : { title: report.kind&&!physicalRepair(report.kind)?'Resolved':'Fixed', date: report.fixed_at, done: report.status === 'fixed' },
     ];
     return <ol className="tg-report-timeline">
         {stages.map(({ title, date, done }) => <li key={title} data-done={done}>
@@ -47,9 +50,9 @@ function dateLabel(value: string, language: ResidentLanguage) {
     });
 }
 
-export default function ReportHistory({ reports, mine, deviceReports, preview, language, onNew, onRemove }: {
+export default function ReportHistory({ reports, mine, deviceReports, preview, language, onNew, onRemove, onRemovePhoto }: {
     reports: MaintenanceDefect[]; mine: Record<string, string | true>; deviceReports: DeviceReport[]; preview: boolean;
-    language: ResidentLanguage; onNew: () => void; onRemove: (id: string) => void;
+    language: ResidentLanguage; onNew: () => void; onRemove: (id: string) => void; onRemovePhoto: (id: string) => void;
 }) {
     const t = (label: ResidentLabel) => residentText(language, label);
     const [scope, setScope] = useState<'mine' | 'area'>('mine');
@@ -67,6 +70,7 @@ export default function ReportHistory({ reports, mine, deviceReports, preview, l
                 return <li key={report.id}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- photo data is kept on the reporter's own device */}
                     {typeof photo === 'string' && <img className="tg-report-photo" src={photo} alt={t('Photo (optional)')} />}
+                    {typeof photo === 'string' && <button type="button" className="tg-text-action" onClick={() => onRemovePhoto(String(report.id))}>{language === 'ms' ? 'Padam foto pada peranti' : 'Remove device photo'}</button>}
                     <strong>{label}</strong>
                     <p>{'location' in report ? report.location : report.location_name}</p>
                     {report.shade_change && <p className="tg-small">{t(shadeChangeLabel[report.shade_change])}</p>}
@@ -77,6 +81,7 @@ export default function ReportHistory({ reports, mine, deviceReports, preview, l
                         <button type="button" className="tg-text-action" onClick={() => onRemove(String(report.id))}>{t('Remove from device')}</button>
                     </> : <>
                         <ReportTimeline report={report} language={language} />
+                        {report.duplicate_of&&<p>#{report.duplicate_of}</p>}
                         {report.responsible_team && <p className="tg-small">{report.responsible_team}</p>}
                         {report.review_note && <p className="tg-small">{report.review_note}</p>}
                     </>}

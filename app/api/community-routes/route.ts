@@ -1,3 +1,4 @@
+import { consumeQuota } from '@/lib/server/rate-limit';
 import { apiError, json, readJson } from '@/lib/server/http';
 import { requestArea } from '@/lib/server/pilots';
 import { requireReviewer } from '@/lib/server/reviewer';
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
     try {
         const search = new URL(request.url).searchParams;
         const reviewer = search.get('review') === '1';
-        if (reviewer) requireReviewer(request);
+        if (reviewer) await requireReviewer(request, 'verify');
         const receipt = search.get('receipt');
         const id = search.get('id');
         const routes = await readCommunityRoutes(requestArea(request), reviewer, receipt ? communityId(receipt) : undefined, id ? communityId(id) : undefined);
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
+        await consumeQuota(request,'community-routes',20);
         return json({ route: await submitCommunityRoute(requestArea(request), await readJson(request)) }, 201);
     } catch (error) { return apiError(error); }
 }

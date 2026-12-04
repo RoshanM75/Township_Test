@@ -14,7 +14,6 @@ export default function CommunityReview({ area, reviewerKey }: { area: PilotId; 
     const [queue, setQueue] = useState<QueueItem[]>([]);
     const [selectedId, setSelectedId] = useState('');
     const [refresh, setRefresh] = useState(0);
-    const [team, setTeam] = useState('');
     const [note, setNote] = useState('');
     const [hours, setHours] = useState('');
     const [fieldChecked, setFieldChecked] = useState(false);
@@ -39,7 +38,7 @@ export default function CommunityReview({ area, reviewerKey }: { area: PilotId; 
         setBusy(true); setError(''); setStatus('');
         try {
             const { route } = await reviewCommunityRoute(area, selected.id, reviewerKey,
-                { action, reviewer: team, note, field_checked: fieldChecked, opening_hours: hours });
+                { action, note, field_checked: fieldChecked, opening_hours: hours });
             setQueue(previous => previous.map(item => item.id === route.id ? { ...item, ...route } : item));
             setNote(''); setFieldChecked(false); setStatus(`${route.title} · ${communityStatusLabel(route)}`);
         } catch (err) { setError(err instanceof Error ? err.message : 'Could not update the route.'); }
@@ -77,7 +76,7 @@ export default function CommunityReview({ area, reviewerKey }: { area: PilotId; 
             {selected.review_note && <p className="text-sm">{selected.review_note} · {selected.reviewer}</p>}
             {selected.checked_at && <p className="text-sm">Field checked {communityDate(selected.checked_at)}. Review due {communityDate(selected.valid_until)}.</p>}
             {selected.status !== 'declined' && <form className="space-y-3" onSubmit={review}>
-                <label className="block font-semibold">Reviewer team<input required className={input} maxLength={120} value={team} onChange={event => setTeam(event.target.value)} /></label>
+                <p className="text-sm">Your staff alias will appear in the review history.</p>
                 <label className="block font-semibold">Review note<textarea required className={input} maxLength={800} rows={2} value={note}
                     placeholder="Record public access, gates, route conditions or the reason for declining."
                     onChange={event => setNote(event.target.value)} /></label>
