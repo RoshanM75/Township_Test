@@ -48,6 +48,8 @@ export const auditReasons = ['clear_view', 'multiple_interpretations', 'poor_vie
 type AuditReason = typeof auditReasons[number];
 export type AuditDecision = { cue: AuditCue | null; reason: AuditReason };
 export type DraftSource = 'device' | 'foundry';
+// The cloud adapter accepts only this vocabulary. Reviewers can edit a draft,
+// and the separate field-verification workflow owns any authoritative map change.
 export const decisionSchema = { type: 'object', additionalProperties: false, required: ['cue', 'reason'],
     properties: { cue: { type: ['string', 'null'], enum: [...Object.keys(auditCues), null] }, reason: { type: 'string', enum: auditReasons } } } as const;
 

@@ -37,6 +37,8 @@ async function authenticate(request:Request, area:PilotId, personalOnly=false):P
     return rows[0];
 }
 
+/** Authorize both the pilot and the operation on the server. Form visibility is
+ * only a UI convenience. The returned identity supplies the audit trail. */
 export async function requireReviewer(request:Request, permission:Permission, area:PilotId=requestArea(request)) {
     const actor=await authenticate(request,area);
     if(!permitted(actor.role,permission)) throw new RequestError('Your staff role cannot perform this action.',403);

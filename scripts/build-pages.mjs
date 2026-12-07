@@ -33,9 +33,7 @@ await writePublicSnapshot(resolve(publicData,'elmina'),snapshot);
 if(pilot)await writePublicPilot(resolve(publicData,'pasar-seni'),pilot);
 if(city)await writePublicPilot(resolve(publicData,'kuala-lumpur'),city);
 if(um)await writePublicPilot(resolve(publicData,'um-campus'),um);
-for (const script of ['build-planning-worker', 'build-map-area','build-offline-neighbourhoods']) {
-    execFileSync(process.execPath, [`scripts/${script}.mjs`,...(exampleOnly&&script==='build-offline-neighbourhoods'?['--example-only']:[])], { cwd: root, stdio: 'inherit' });
-}
+execFileSync(process.execPath, ['scripts/build-client-data.mjs', ...(exampleOnly ? ['--example-only'] : [])], { cwd: root, stdio: 'inherit' });
 execFileSync(process.execPath, ['node_modules/next/dist/bin/next', 'build'], { cwd: root, env, stdio: 'inherit' });
 await writeFile(resolve(root, 'out/.nojekyll'), '');
 await writeFile(resolve(root, 'out/site-config.json'), JSON.stringify({ mode: 'pages', base_path: basePath,

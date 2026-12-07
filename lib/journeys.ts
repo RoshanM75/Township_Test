@@ -1,7 +1,8 @@
+import { MinPriorityQueue } from './min-priority-queue.ts';
 import { buildGraph, buildRoute, evaluateEdge, indexHazards, MODE_WEIGHTS, PROFILES, requiresStepFreeProfile, reachableNodes, shortestPath, slotForHour,
     type Graph, type PathEdge, type PathNode, type Mode, type HazardReport, type CostContext, type PathResult } from './routing.ts';
 import { DEFAULT_NEEDS, COMFORT_PREFERENCES, type WalkingNeeds, type WalkingAsset, type WalkingData, type PlanningInput, type JourneyPlan, type JourneyRoute, type JourneyStep, type RecommendationFactor, type RouteRecommendation } from './walking.ts';
-import { evidenceFor, isConfirmed, malaysiaHour, openingAt } from './verification.ts';
+import { edgeCheckLookup, evidenceFor, isConfirmed, malaysiaHour, openingAt } from './verification.ts';
 import { metres, pointAt, projectPoint } from './walking-geometry.ts';
 import { splitPathAnchors, type PathAnchor } from './path-anchors.ts';
 import { unavailableAssetIds } from './report-status.ts';
@@ -55,11 +56,15 @@ interface Prepared {
     startAsset?: WalkingAsset;
     assets: Map<string, number>;
     originals: Map<number, PathEdge>;
+    pathChecks: ReturnType<typeof edgeCheckLookup>;
     shade?: { model: SolarModel; checks: ReturnType<typeof groupShadeChecks>; edges: Map<number, PathEdge> };
 }
+/** Anchor the origin and entrances inside real paths, preserving direction, floors
+ * and original segment IDs for later hazard and evidence lookups. */
 function prepare(nodes: PathNode[], rawEdges: PathEdge[], data: WalkingData, input: PlanningInput, model?: SolarModel): Prepared | null {
+    const pathChecks = edgeCheckLookup(data.verifications);
     const projected = rawEdges.filter(e => e.pedestrian_access !== false && e.kind !== 'street')
-        .map(edge => observedEdge(edge, data.verifications, input.departure_at));
+        .map(edge => observedEdge(edge, pathChecks(edge), input.departure_at));
     const startAsset = input.start_asset_id ? data.assets.find(asset => asset.id === input.start_asset_id) : undefined;
     if (input.start_asset_id && (!startAsset || startAsset.edge_id === null || startAsset.edge_fraction === null
         || metres([input.origin[1], input.origin[0]], [startAsset.lng, startAsset.lat]) > 3)) return null;
@@ -82,14 +87,14 @@ function prepare(nodes: PathNode[], rawEdges: PathEdge[], data: WalkingData, inp
         anchors.push({ key: asset.id, edge_id: asset.edge_id, fraction: asset.edge_fraction });
     }
     const split = splitPathAnchors(nodes, projected, anchors);
-    return { graph: buildGraph(split.nodes, split.edges), origin: split.anchors.get('origin')!, offset: closest.distance, startAsset,
+    return { graph: buildGraph(split.nodes, split.edges), origin: split.anchors.get('origin')!, offset: closest.distance, startAsset, pathChecks,
         assets: split.anchors, originals: new Map(projected.map(e => [Number(e.id), e])),
         shade: model && { model, checks: groupShadeChecks(data.verifications), edges: new Map(rawEdges.map(e => [Number(e.id), e])) } };
 }
 
-function missingFor(edge: PathEdge, input: PlanningInput, data: WalkingData, mode: Mode, validAt = input.departure_at) {
-    const e = evidenceFor(data.verifications, edge.is_crossing ? 'crossing' : 'path', edge.id, validAt);
-    return requiredEdgeFields(edge, input, mode, validAt, data.verifications)
+function missingFor(edge: PathEdge, input: PlanningInput, records: WalkingData['verifications'], mode: Mode, validAt: string) {
+    const e = evidenceFor(records, edge.is_crossing ? 'crossing' : 'path', edge.id, validAt);
+    return requiredEdgeFields(edge, input, mode, validAt, records)
         .filter(field => !isConfirmed(e, field)).map(field => FIELD_LABELS[field] ?? field);
 }
 
@@ -98,23 +103,17 @@ interface Label {
     via?: boolean; outbound?: Set<number>;
     previous?: Label; edge?: PathEdge; rest?: WalkingAsset; active: boolean;
 }
-class Queue {
-    items: Label[] = [];
-    push(value: Label) {
-        const a = this.items; a.push(value); let i = a.length - 1;
-        while (i > 0) { const p = (i - 1) >> 1; if (a[p].cost <= a[i].cost) break; [a[p], a[i]] = [a[i], a[p]]; i = p; }
-    }
-    pop() {
-        const a = this.items, first = a[0], last = a.pop()!;
-        if (a.length) { a[0] = last; let i = 0;
-            for (;;) { const l = i * 2 + 1, r = l + 1; let m = i;
-                if (l < a.length && a[l].cost < a[m].cost) m = l;
-                if (r < a.length && a[r].cost < a[m].cost) m = r;
-                if (m === i) break; [a[i], a[m]] = [a[m], a[i]]; i = m;
-            }
-        }
-        return first;
-    }
+/** A rest must support the same requirements at departure and when the walker reaches it. */
+function requiredRestFields(input: PlanningInput) {
+    const { needs, profile } = input;
+    return [
+        'available', 'path_connection', profile === 'wheelchair' ? 'wheelchair_space' : 'has_seat',
+        ...(needs.step_free || requiresStepFreeProfile(profile) ? ['step_free'] : []),
+        ...(needs.require_tactile_continuity ? ['tactile_continuous'] : []),
+        ...(needs.rest_backrest ? ['backrest'] : []),
+        ...(needs.rest_armrests ? ['armrests'] : []),
+        ...(needs.rest_shelter ? ['sheltered'] : []),
+    ];
 }
 
 function search(prepared: Prepared, destination: number, entrance: WalkingAsset, data: WalkingData,
@@ -123,28 +122,30 @@ function search(prepared: Prepared, destination: number, entrance: WalkingAsset,
     const startSeconds = prepared.offset / speed;
     const endSeconds = returning ? startSeconds : connectionLength(entrance, assetFacts(entrance, data, input.departure_at)) / speed;
     const restNodes = new Map<number, WalkingAsset[]>();
-    for (const asset of data.assets) if (asset.kind === 'rest' && prepared.assets.has(asset.id) && !unavailable.has(asset.id)) {
-        const { evidence: e, values: v } = assetFacts(asset, data, input.departure_at);
-        const required = ['available', 'path_connection', input.profile === 'wheelchair' ? 'wheelchair_space' : 'has_seat'];
-        if (input.needs.step_free || requiresStepFreeProfile(input.profile)) required.push('step_free');
-        if(input.needs.require_tactile_continuity)required.push('tactile_continuous');
-        if (input.needs.rest_backrest) required.push('backrest');
-        if (input.needs.rest_armrests) required.push('armrests');
-        if (input.needs.rest_shelter) required.push('sheltered');
-        if (!required.every(field => isConfirmed(e, field) && v[field] === true) || ['private','permission','customers','destination'].includes(String(v.public_access))) continue;
+    const restFields = requiredRestFields(input);
+    const usableRest = ({ evidence, values }: ReturnType<typeof assetFacts>) =>
+        restFields.every(field => isConfirmed(evidence, field) && values[field] === true)
+        && !['private', 'permission', 'customers', 'destination'].includes(String(values.public_access));
+    for (const asset of input.needs.require_rests ? data.assets : []) {
+        if (asset.kind !== 'rest' || !prepared.assets.has(asset.id) || unavailable.has(asset.id)) continue;
+        if (!usableRest(assetFacts(asset, data, input.departure_at))) continue;
         const node = prepared.assets.get(asset.id)!;
         if (!restNodes.has(node)) restNodes.set(node, []); restNodes.get(node)!.push(asset);
     }
-    const missing = new Map<number, string[]>();
+    // Split pieces share the restrictions of their original mapped path. Most paths
+    // are outside a short walk, so check them only when the search reaches them.
     const permitted = new Map<number, boolean>();
-    for (const edge of prepared.graph.edges.values()) {
-        const id = edge.source_edge_id!, original = prepared.originals.get(id)!;
-        if (permitted.has(id)) continue;
-        const absent = missingFor(original, input, data, ctx.mode); missing.set(id, absent);
-        const blocked = edgeRestrictions(original, input, data.verifications, ctx.mode, ctx.hazards.get(id) ?? []).length > 0;
-        permitted.set(id, !blocked);
+    function allowsEdge(id: number) {
+        const known = permitted.get(id);
+        if (known !== undefined) return known;
+        const original = prepared.originals.get(id)!;
+        const allowed = edgeRestrictions(original, input, prepared.pathChecks(original), ctx.mode, ctx.hazards.get(id) ?? []).length === 0;
+        permitted.set(id, allowed);
+        return allowed;
     }
-    const queue = new Queue(), fronts = new Map<string, Label[]>();
+
+    const queue = new MinPriorityQueue<Label>(label => label.cost);
+    const fronts = new Map<string, Label[]>();
     const offer = (label: Label) => {
         if (returning && label.node === destination && !label.via) {
             label.via = true; label.outbound = new Set<number>();
@@ -165,19 +166,16 @@ function search(prepared: Prepared, destination: number, entrance: WalkingAsset,
     const departureAt = Date.parse(input.departure_at);
     const weatherCache=new Map<number,ReturnType<typeof forecastWeights>>();
     let examined = 0;
-    while (queue.items.length) {
-        const label = queue.pop(); if (!label.active) continue;
+    for (let label = queue.pop(); label; label = queue.pop()) {
+        if (!label.active) continue;
         if (++examined > 100000) return { limited: true };
         if (label.node === (returning ? prepared.origin : destination) && (!returning || label.via) && (!input.needs.require_rests || label.sinceRest + endSeconds <= interval + TIME_EPS)) return { final: label, ctx };
-        for (const rest of input.needs.require_rests ? restNodes.get(label.node) ?? [] : []) {
-            const atAnchor = new Date(Date.parse(input.departure_at) + label.elapsed * 1000).toISOString();
+        for (const rest of restNodes.get(label.node) ?? []) {
+            const atAnchor = new Date(departureAt + label.elapsed * 1000).toISOString();
             const detour = connectionLength(rest, assetFacts(rest, data, atAnchor)) / speed;
-            const arrivalAtRest = new Date(Date.parse(input.departure_at) + (label.elapsed + detour) * 1000).toISOString();
-            const facts = assetFacts(rest, data, arrivalAtRest), { values, evidence } = facts;
-            const required = ['available', 'path_connection', input.profile === 'wheelchair' ? 'wheelchair_space' : 'has_seat',
-                ...(input.needs.step_free || requiresStepFreeProfile(input.profile) ? ['step_free'] : []),
-                ...(input.needs.require_tactile_continuity?['tactile_continuous']:[]), ...(input.needs.rest_backrest ? ['backrest'] : []), ...(input.needs.rest_armrests ? ['armrests'] : []), ...(input.needs.rest_shelter ? ['sheltered'] : [])];
-            if (!required.every(f => isConfirmed(evidence, f) && values[f] === true) || ['private','permission','customers','destination'].includes(String(values.public_access)) || openingAt(values.opening_hours, arrivalAtRest) === false) continue;
+            const arrivalAtRest = new Date(departureAt + (label.elapsed + detour) * 1000).toISOString();
+            const facts = assetFacts(rest, data, arrivalAtRest);
+            if (!usableRest(facts) || openingAt(facts.values.opening_hours, arrivalAtRest) === false) continue;
             if (label.sinceRest > TIME_EPS && (!input.needs.require_rests || label.sinceRest + detour <= interval + TIME_EPS)) {
                 const seconds = detour * 2 + input.needs.rest_duration_min * 60;
                 offer({ node: label.node, cost: label.cost + seconds, elapsed: label.elapsed + seconds, sinceRest: detour,
@@ -185,7 +183,7 @@ function search(prepared: Prepared, destination: number, entrance: WalkingAsset,
             }
         }
         for (const { edge, to } of prepared.graph.adj.get(label.node) ?? []) {
-            if (!permitted.get(edge.source_edge_id!)) continue;
+            if (!allowsEdge(edge.source_edge_id!)) continue;
             // Forecasts have hourly resolution, so reuse weights for each arrival hour.
             const entryAt=departureAt+label.elapsed*1000,hour=Math.floor(entryAt/3600000);
             let localWeather=weatherCache.get(hour);
@@ -244,8 +242,10 @@ function summarise(prepared: Prepared, final: Label, entrance: WalkingAsset, inp
     const totalSeconds = final.elapsed + endMetres / speed;
     const arrival = new Date(Date.parse(input.departure_at) + totalSeconds * 1000).toISOString();
     const originalIDs = path.edges.map(e => e.source_edge_id!).filter((id, i, all) => i === 0 || id !== all[i - 1]);
-    const evidence = [...new Set(originalIDs)].map(id => ({ edge_id: id, name: prepared.originals.get(id)?.name || `Footpath ${id}`,
-        missing: missingFor(prepared.originals.get(id)!, input, data, ctx.mode, arrival) }));
+    const evidence = [...new Set(originalIDs)].map(id => {
+        const edge = prepared.originals.get(id)!;
+        return { edge_id: id, name: edge.name || `Footpath ${id}`, missing: missingFor(edge, input, prepared.pathChecks(edge), ctx.mode, arrival) };
+    });
     const unchecked = evidence.filter(e => e.missing.length > 0);
     const unverifiedCrossings = evidence.filter(e => prepared.originals.get(e.edge_id)?.is_crossing && e.missing.length > 0).length;
     const uncontrolledCrossings = evidence.filter(e => {
@@ -371,8 +371,7 @@ function diagnosticBarriers(prepared: Prepared, candidates: WalkingAsset[], data
             slot: slotForHour(malaysiaHour(input.departure_at)), hazards: new Map(), speedMps: 1.1 }, true);
         if(input.needs.require_rests && comparison && out.length<4){
             const ids=new Set(comparison.edges.map(part=>part.source_edge_id));
-            const restFields=['available','path_connection',input.profile==='wheelchair'?'wheelchair_space':'has_seat',...(stepFree?['step_free']:[]),
-                ...(input.needs.rest_backrest?['backrest']:[]),...(input.needs.rest_armrests?['armrests']:[]),...(input.needs.rest_shelter?['sheltered']:[])];
+            const restFields = requiredRestFields(input);
             for(const rest of data.assets.filter(a=>a.kind==='rest'&&a.edge_id!==null&&ids.has(a.edge_id)).slice(0,4)){
                 const {evidence,values}=assetFacts(rest,data,input.departure_at);
                 const field=restFields.find(f=>!isConfirmed(evidence,f)||values[f]!==true);
@@ -381,7 +380,7 @@ function diagnosticBarriers(prepared: Prepared, candidates: WalkingAsset[], data
         }
         for (const part of comparison?.edges ?? []) {
             const edge = prepared.originals.get(part.source_edge_id!)!;
-            for (const issue of edgeRestrictions(edge, input, data.verifications, 'direct', indexed.get(edge.id) ?? [])) add(barrierOnEdge(edge, issue));
+            for (const issue of edgeRestrictions(edge, input, prepared.pathChecks(edge), 'direct', indexed.get(edge.id) ?? [])) add(barrierOnEdge(edge, issue));
             if (out.length >= 6) break;
         }
     }

@@ -16,6 +16,8 @@ export async function repairTarget(client:PoolClient, area:PilotId, report:Maint
     return {type:edge.is_crossing ? 'crossing' : 'path', id:String(report.edge_id)};
 }
 
+/** Read the latest observation for this case's field inside the caller's transaction.
+ * A repair requires a fresh site visit after work completion on this exact target. */
 export async function currentRepairEvidence(client:PoolClient, area:PilotId, report:MaintenanceDefect, restored:boolean) {
     const field=repairField(report);
     if (!field) throw new RequestError('This case is an information request.',409);

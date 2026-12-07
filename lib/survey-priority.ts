@@ -1,4 +1,4 @@
-import { evidenceFor } from './verification.ts';
+import { checksByTarget, evidenceFor } from './verification.ts';
 import { arrivalFields, requiredEdgeFields } from './route-conditions.ts';
 import { matchesGoal } from './place-goals.ts';
 import { metres, pointAt } from './walking-geometry.ts';
@@ -72,17 +72,14 @@ export interface SurveyTrace { scenario:SurveyScenario; plan:JourneyPlan }
 const isCurrent = (field:SurveyField)=>field.state==='field-verified'||field.state==='reviewer-verified';
 export const pendingSurveyFields = (row:SurveyTarget)=>row.fields.filter(field=>!isCurrent(field));
 
+/** Aggregate gaps by mapped target and field across the supplied journey traces.
+ * A survey priority is a reason to visit the site, not a new observation. */
 export function rankSurveyChecks(edges:PathEdge[], data:WalkingData, traces:SurveyTrace[], sourceDate:string|null=null):SurveyResult {
     const at=data.as_of;
     const edgeById=new Map(edges.map(e=>[String(e.id),e]));
     const assetById=new Map(data.assets.map(a=>[a.id,a]));
     const rows=new Map<string,SurveyTarget>();
-    const recordsByTarget=new Map<string,WalkingData['verifications']>();
-    for(const record of data.verifications){
-        const key=record.target_type+':'+record.target_id;
-        const list=recordsByTarget.get(key)??[];
-        list.push(record); recordsByTarget.set(key,list);
-    }
+    const recordsByTarget = checksByTarget(data.verifications);
     const outcomes:SurveyJourney[]=[];
     const seen=new Set<string>();
     function include(target:VerificationTarget,id:string,fields:string[],scenario:SurveyScenario,diagnostic:boolean){

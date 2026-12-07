@@ -10,6 +10,32 @@ import { DEFAULT_ORIGIN } from '../lib/precinct.ts';
 import { DEFAULT_NEEDS } from '../lib/walking.ts';
 import { loadPagesPilot,pagesPilotMetadata } from '../scripts/pilot-export.mjs';
 import { pilotFixture } from './helpers/pilot-fixture.mjs';
+import { loadGraph } from '../lib/api.ts';
+
+test('an open map follows a new release and refuses a persistently mismatched pedestrian model', async t => {
+    let graphVersion = 'first';
+    let modelVersion = 'first';
+    let downloads = 0;
+    t.mock.method(globalThis, 'fetch', async url => {
+        if (String(url).includes('world.json')) {
+            downloads++;
+            return Response.json({ version: 1, area: 'um-campus', datasetId: modelVersion, ways: {}, sources: [], geometry: {} });
+        }
+        return Response.json({ source: { area_id: 'um-campus', dataset_id: graphVersion }, nodes: [], edges: [] });
+    });
+    await loadGraph('um-campus');
+    await loadGraph('um-campus');
+    assert.equal(downloads, 1);
+    graphVersion = modelVersion = 'second';
+    await loadGraph('um-campus');
+    assert.equal(downloads, 2);
+    graphVersion = 'third';
+    await assert.rejects(loadGraph('um-campus'), /different releases/);
+    assert.equal(downloads, 3);
+    modelVersion = 'third';
+    await loadGraph('um-campus');
+    assert.equal(downloads, 4);
+});
 
 test('Pages uses the real Elmina example while a missing KL bundle stays pending',async t=>{
     const dir=mkdtempSync(join(tmpdir(),'township-pending-pages-'));

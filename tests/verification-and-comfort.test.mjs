@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {evidenceFor,openingAt} from '../lib/verification.ts';
+import {checksByTarget,edgeCheckLookup,evidenceFor,openingAt} from '../lib/verification.ts';
 import {parseWeather,unavailableWeather,forecastAt,fromMalaysiaInput,malaysiaInput} from '../lib/comfort.ts';
 import {record,AT} from './helpers/journey-fixture.mjs';
+
+test('split paths retain their own observation history when a crossing shares the same source ID', () => {
+    const path = record('path', 12, { path_open: true });
+    const crossing = record('crossing', 12, { tactile: true });
+    const later = record('path', 12, { path_open: false }, { observed_at: '2026-11-18T12:00:00Z' });
+    const records = [path, crossing, later];
+    const lookup = edgeCheckLookup(records);
+    const history = lookup({ id: -1, is_crossing: false }, 12);
+    assert.deepEqual(history, [path, later]);
+    assert.deepEqual(lookup({ id: 12, is_crossing: true }), [crossing]);
+    assert.deepEqual(checksByTarget(records).get('path:12'), history);
+    assert.equal(evidenceFor(history, 'path', 12, AT).path_open.value, true);
+    assert.equal(evidenceFor(history, 'path', 12, '2026-11-19T00:00:00Z').path_open.value, false);
+});
 
 test('the newest observation for each field wins without erasing other fields',()=>{
     const old=record('path',1,{path_open:true,slope_pct:2});const recent=record('path',1,{path_open:false},{status:'reported',observed_at:'2026-11-16T00:00:00Z'});

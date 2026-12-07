@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const base=process.env.SURVEY_PREVIEW_URL || 'http://127.0.0.1:4173/Township_Test';
-if(!['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname))throw Error('Use a local preview.');
-const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+import { launchPilotBrowser, localPilotUrl } from './pilot-browser.mjs';
+
+const base = localPilotUrl(process.argv[2] || process.env.SURVEY_PREVIEW_URL);
+const browser = await launchPilotBrowser();
 try {
     const context=await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:320,height:740},acceptDownloads:true});
     await context.addInitScript(()=>{

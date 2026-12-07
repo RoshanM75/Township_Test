@@ -45,6 +45,6 @@ const keep=new Set(entries.map(e=>e.file));
 for(const file of await readdir(out))if(/^[a-z0-9-]+-[0-9a-f]{16}\.json$/.test(file)&&!keep.has(file))await rm(new URL(file,out));
 // Install a complete, small offline shell as one cache version. Imported SW
 // manifest changes when any bundled dependency or shell file changes.
-const files=['offline-walks.html','offline-neighbourhoods.html','offline-neighbourhoods.css',...(await readdir(new URL('offline-planner/',pub))).filter(f=>f.endsWith('.js')).sort().map(f=>`offline-planner/${f}`)];
+const files=['offline-walks.html','offline-neighbourhoods.html','offline-neighbourhoods.css',...(await readdir(new URL('offline-planner/',pub), { recursive: true })).filter(f=>f.endsWith('.js')).sort().map(f=>`offline-planner/${f.split('\\').join('/')}`)];
 const revision=createHash('sha256');for(const file of files){revision.update(file);revision.update(await readFile(new URL(file,pub)));}
 await writeFile(new URL('offline-cache-manifest.js',pub),`self.TOWNSHIP_OFFLINE_SHELL = ${JSON.stringify({revision:revision.digest('hex').slice(0,16),files})};\n`);

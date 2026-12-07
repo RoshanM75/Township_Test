@@ -43,25 +43,50 @@ async function request<T>(url: string, options?: RequestInit,area?:PilotId): Pro
     return data as T;
 }
 
-const worldCache=new Map<PilotId,Promise<PedestrianWorld|null>>();
-export function loadPedestrianWorld(area:PilotId){
-    const current=worldCache.get(area);if(current)return current;
-    const pending=fetchPublicJSON<PedestrianWorld>(sitePath(`/map-area/${area}-world.json`),{signal:AbortSignal.timeout(area==='kuala-lumpur'?20000:5000)},area==='kuala-lumpur').then(world=>{
-        if(world.version!==1||world.area!==area||!world.ways||!world.sources||!world.geometry)throw Error('Invalid pedestrian model');
+const worldCache = new Map<PilotId, Promise<PedestrianWorld | null>>();
+
+/** The resident map and planner share a large source download. Its lifetime is
+ * independent of a single component, so closing one view cannot cancel the other. */
+export function loadPedestrianWorld(area: PilotId) {
+    const current = worldCache.get(area);
+    if (current) return current;
+    const city = area === 'kuala-lumpur';
+    const pending = fetchPublicJSON<PedestrianWorld>(sitePath(`/map-area/${area}-world.json`),
+        { signal: AbortSignal.timeout(city ? 20000 : 5000) }, city).then(world => {
+        if (world.version !== 1 || world.area !== area || !world.ways || !world.sources || !world.geometry) {
+            throw Error('Invalid pedestrian model');
+        }
         return world;
-    }).catch(()=>{worldCache.delete(area);return null;});
-    worldCache.set(area,pending);return pending;
+    }).catch(() => {
+        if (worldCache.get(area) === pending) worldCache.delete(area);
+        return null;
+    });
+    worldCache.set(area, pending);
+    return pending;
 }
-export async function loadGraph(area?:PilotId){
-    const [graph,preloaded]=await Promise.all([request<GraphData>('/api/graph',undefined,area),area?loadPedestrianWorld(area):Promise.resolve(null)]);
-    const world=area&&(!graph.source.area_id||graph.source.area_id===area)?preloaded:await loadPedestrianWorld(graph.source.area_id??area??'elmina');
-    if(world?.datasetId&&world.datasetId!==graph.source.dataset_id)throw Error('The map source and route database are different releases. Load the matching graph release before planning.');
-    return world?{...graph,edges:enrichWorldEdges(graph.edges,world,graph.source.dataset_id)}:graph;
+
+export async function loadGraph(area?: PilotId, signal?: AbortSignal) {
+    const graphRequest = request<GraphData>('/api/graph', { signal }, area);
+    const preload = area ? loadPedestrianWorld(area) : null;
+    const graph = await graphRequest;
+    const graphArea = graph.source.area_id ?? area ?? 'elmina';
+    const modelRequest = graphArea === area && preload ? preload : loadPedestrianWorld(graphArea);
+    let world = await modelRequest;
+    if (world?.datasetId && world.datasetId !== graph.source.dataset_id) {
+        // A new release can arrive while this browser is open. Refresh the cached
+        // model once before deciding the server and map really are out of sync.
+        if (worldCache.get(graphArea) === modelRequest) worldCache.delete(graphArea);
+        world = await loadPedestrianWorld(graphArea);
+        if (world?.datasetId !== graph.source.dataset_id) {
+            throw Error('The map source and route database are different releases. Load the matching graph release before planning.');
+        }
+    }
+    return world ? { ...graph, edges: enrichWorldEdges(graph.edges, world, graph.source.dataset_id) } : graph;
 }
-export const loadPilotContext = (area:PilotId) => request<PilotContext>('/api/pilot-context',undefined,area);
-export const loadWalkingData = async (area?:PilotId, key?:string) => {
+export const loadPilotContext = (area:PilotId, signal?:AbortSignal) => request<PilotContext>('/api/pilot-context',{signal},area);
+export const loadWalkingData = async (area?:PilotId, key?:string, signal?:AbortSignal) => {
     const privateEvidence=key && !IS_PAGES_PREVIEW;
-    const data = await request<WalkingData>(privateEvidence?'/api/walking-data?review=1':'/api/walking-data',privateEvidence?{headers:reviewerHeaders(key)}:undefined,area);
+    const data = await request<WalkingData>(privateEvidence?'/api/walking-data?review=1':'/api/walking-data',{signal, ...(privateEvidence ? {headers:reviewerHeaders(key)} : {})},area);
     // The source is fixed, but the planning clock follows the visit.
     return IS_PAGES_PREVIEW ? { ...data, as_of: new Date().toISOString() } : data;
 };
@@ -71,10 +96,10 @@ export const createWalkingAsset = (asset: unknown, key: string) => request<{ id:
 export const recordVerification = (record: unknown, key: string) => request<{ id: string }>('/api/verifications', {
     method: 'POST', headers: reviewerHeaders(key), body: JSON.stringify(record),
 });
-export const loadHazards = (area?:PilotId) => request<{ hazards: HazardReport[] }>('/api/hazards',undefined,area);
-export const loadReports = (status: 'all' | 'open' = 'open', area?: PilotId, key?: string) =>
+export const loadHazards = (area?:PilotId, signal?:AbortSignal) => request<{ hazards: HazardReport[] }>('/api/hazards',{signal},area);
+export const loadReports = (status: 'all' | 'open' = 'open', area?: PilotId, key?: string, signal?: AbortSignal) =>
     request<{ reports: MaintenanceDefect[] }>(`/api/reports?status=${status}${key ? '&operator=1' : ''}`,
-        key ? { headers: reviewerHeaders(key) } : undefined, area);
+        { signal, ...(key ? { headers: reviewerHeaders(key) } : {}) }, area);
 export const submitReport = (report: ReportInput) => request<{ hazard: HazardReport; report: MaintenanceDefect }>('/api/reports', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report),
 });
@@ -87,8 +112,8 @@ export const checkReport = (id: string, area: PilotId, key: string, input: { tea
     request<{ report: MaintenanceDefect }>(`/api/reports/${encodeURIComponent(id)}/check`,
         { method: 'POST', headers: reviewerHeaders(key), body: JSON.stringify(input) }, area);
 
-export const loadCommunityRoutes = (area: PilotId, receipt?: string, chosenId?: string) => request<{ routes: CommunityRoute[] }>(
-    `/api/community-routes?${new URLSearchParams({ ...(receipt ? { receipt } : {}), ...(chosenId ? { id: chosenId } : {}) })}`, undefined, area);
+export const loadCommunityRoutes = (area: PilotId, receipt?: string, chosenId?: string, signal?: AbortSignal) => request<{ routes: CommunityRoute[] }>(
+    `/api/community-routes?${new URLSearchParams({ ...(receipt ? { receipt } : {}), ...(chosenId ? { id: chosenId } : {}) })}`, {signal}, area);
 export const submitCommunityRoute = (area: PilotId, draft: CommunityDraft) => request<{ route: CommunityRoute }>('/api/community-routes', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...draft, public_ends: true }),
 }, area);
@@ -99,22 +124,27 @@ export const reviewCommunityRoute = (area: PilotId, id: string, key: string, bod
     request<{ route: CommunityRoute }>(`/api/community-routes/${encodeURIComponent(id)}/review`,
         { method: 'POST', headers: reviewerHeaders(key), body: JSON.stringify(body) }, area);
 
-export async function loadWeather(area?:PilotId,origin?:[number,number]): Promise<WalkingWeather> {
+function weatherDeadline(ms: number, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(ms);
+    return signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+export async function loadWeather(area?: PilotId, origin?: [number, number], signal?: AbortSignal): Promise<WalkingWeather> {
     const now = new Date().toISOString();
     try {
         const position=area==='kuala-lumpur'&&origin?(validCityWeatherCell(origin)?origin:cityWeatherCell(origin)):area?PILOTS[area].centre:DEFAULT_ORIGIN;
         const cell=area==='kuala-lumpur'&&origin?`?cell=${position.join(',')}`:'';
-        const response = await fetch(IS_PAGES_PREVIEW ? weatherUrl(position) : dataPath('/api/weather'+cell,area), { signal: AbortSignal.timeout(6000) });
+        const response = await fetch(IS_PAGES_PREVIEW ? weatherUrl(position) : dataPath('/api/weather'+cell,area), { signal: weatherDeadline(6000, signal) });
         if (!response.ok) throw new Error('Weather unavailable');
         const value = await response.json();
         return IS_PAGES_PREVIEW ? parseWeather(value, now) : value as WalkingWeather;
     } catch { return unavailableWeather(now); }
 }
 
-export async function loadWeatherWarnings(area: PilotId): Promise<WeatherWarnings> {
+export async function loadWeatherWarnings(area: PilotId, signal?: AbortSignal): Promise<WeatherWarnings> {
     try {
         const response = await fetch(IS_PAGES_PREVIEW ? warningUrl() : dataPath('/api/weather-warnings', area),
-            { signal: AbortSignal.timeout(6500) });
+            { signal: weatherDeadline(6500, signal) });
         if (!response.ok) return unavailableWarnings();
         const value = await response.json();
         return IS_PAGES_PREVIEW ? parseWeatherWarnings(value, area) : value as WeatherWarnings;

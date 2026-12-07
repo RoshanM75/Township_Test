@@ -10,17 +10,18 @@ import {
     AlertTriangle, Phone, MessageCircle, Copy, Volume2, Compass, Bookmark, Route as RouteIcon, ClipboardList, UserRound, SlidersHorizontal, LockKeyhole, Building2, Sparkles,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { cityWeatherCell } from '@/lib/comfort';
+import { useResidentNetwork } from '@/components/resident/useResidentNetwork';
+import { pollWhileVisible } from '@/lib/visible-poll';
+import { useResidentWeather } from '@/components/resident/useResidentWeather';
 import { fetchPublicJSON } from '@/lib/public-json';
-import { loadGraph as fetchGraph, loadHazards, loadReports, submitReport, loadWalkingData, loadWeather, loadWeatherWarnings, loadPilotContext, loadCommunityRoutes } from '@/lib/api';
+import { submitReport, loadCommunityRoutes } from '@/lib/api';
 import { IS_PAGES_PREVIEW, sitePath } from '@/lib/site';
-import type { MaintenanceDefect } from '@/lib/types';
 import { useClientReady } from '@/lib/use-client-ready';
 import { readSharedDeparture, readWalkParameters } from '@/lib/walk-parameters';
 import { DESTINATIONS } from '@/lib/precinct';
 import { evidenceFor, malaysiaHour } from '@/lib/verification';
-import { forecastAt, malaysiaInput, fromMalaysiaInput, type WalkingWeather } from '@/lib/comfort';
-import { WALK_BUDGETS, type WalkingData, type WalkingAsset, type JourneyPlan } from '@/lib/walking';
+import { forecastAt, malaysiaInput, fromMalaysiaInput } from '@/lib/comfort';
+import { WALK_BUDGETS, type WalkingData, type WalkingAsset, type JourneyPlan, type JourneyRoute } from '@/lib/walking';
 import RouteQualityBar from '@/components/walking/RouteQualityBar';
 import { WalkingProfilePanel, WalkingProfileSetup, WalkingProfileEditor, compactWalkingSummary } from '@/components/walking/WalkingProfile';
 import type { FrequentPlace } from '@/lib/profile-activity';
@@ -53,14 +54,15 @@ import ComfortBreakdown from '@/components/walking/ComfortBreakdown';
 import type { EnvironmentLayer } from '@/lib/environment';
 import {
     buildGraph, nearestEdge, reachableNodes, slotForHour,
-    type Mode, type TimeSlot, type PathNode, type PathEdge,
-    type HazardReport, type HazardKind, type RouteResult,
+    type Mode, type TimeSlot,
+    type HazardKind, type RouteResult,
 } from '@/lib/routing';
 import { createWalkPack, emptyLibrary, readLibrary, writeLibrary, readWalkDraft, withPersonalUpdates,
     type WalkLibrary, type WalkPack, type ConditionUpdate, type CompletedWalk, type WalkFeedback, type WalkSession } from '@/lib/walk-library';
 import { emptyTrack } from '@/lib/walk-tracking';
 import { downloadPack, enableOfflineViewer } from '@/lib/offline-walk';
-import { normaliseMapTheme,type MapTheme } from '@/lib/map-themes';
+import { DEFAULT_PREFS, useResidentDisplay } from '@/components/resident/useResidentDisplay';
+import DisplaySettings from '@/components/resident/DisplaySettings';
 import ExploreWalks from '@/components/walking/ExploreWalks';
 import ExploreShortcuts, { ReturnWalkCard, type ExploreTask } from '@/components/walking/ExploreShortcuts';
 import SavedWalks from '@/components/walking/SavedWalks';
@@ -70,27 +72,25 @@ import QuickConditionUpdate from '@/components/walking/QuickConditionUpdate';
 import PilotSelector from '@/components/walking/PilotSelector';
 import PilotSources from '@/components/walking/PilotSources';
 import PilotUnavailable from '@/components/walking/PilotUnavailable';
-import { PILOTS,pilotFromParams,isPilotAvailable,pointInPilot,type PilotId,type PilotContext } from '@/lib/pilots';
+import { PILOTS,pilotFromParams,isPilotAvailable,pointInPilot,type PilotId } from '@/lib/pilots';
 import { usePlannerResult } from '@/lib/use-planner';
 import { metres, pointAt, projectPoint } from '@/lib/walking-geometry';
 import CommunityRoutes from '@/components/walking/CommunityRoutes';
 import type { CommunityRoute } from '@/lib/community-routes';
 import { checkedRouteReports } from '@/lib/report-status';
-import { malaysiaTimeLabel, residentText, type ResidentLabel, type ResidentLanguage } from '@/lib/resident-language';
+import { malaysiaTimeLabel, residentText, type ResidentLabel } from '@/lib/resident-language';
 import { residentPlaceName, ROUTE_MODES, routeLabel, routeRoofLines, searchResidentPlaces, walkWeather } from '@/lib/resident-walking';
 import { transitApproachAssets } from '@/lib/transit';
 
 
-import ResidentMap, { type MapMode } from '@/components/map/ResidentMap';
+import ResidentMap from '@/components/map/ResidentMap';
 import PanelGrip, { type PanelState } from '@/components/walking/PanelGrip';
 import { presetStartPoints, type StartPoint } from '@/lib/start-points';
 import WeatherStrip from '@/components/walking/WeatherStrip';
 import WeatherWarningList from '@/components/walking/WeatherWarnings';
 import TransitNearby from '@/components/walking/TransitNearby';
 import AccessNotices from '@/components/walking/AccessNotices';
-import { withMappedDetails } from '@/lib/pilot-walking-details';
 import { activeAccessNotices } from '@/lib/access-notices';
-import type { WeatherWarnings } from '@/lib/weather-warnings';
 import HazardPhotoInput from '@/components/resident/HazardPhotoInput';
 import NearbyFacilities from '@/components/resident/NearbyFacilities';
 import ReportHistory, { issueLabel, type DeviceReport } from '@/components/resident/ReportHistory';
@@ -105,7 +105,7 @@ import './discovery.css';
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
-const EMERGENCY_NUMBER = '999'; // Malaysia. Remove the "Call for help" button if you don't want it.
+const EMERGENCY_NUMBER = '999'; // Malaysia's emergency telephone number.
 
 const HAZARD_OPTIONS: { kind: HazardKind; Icon: LucideIcon }[] = [
     { kind: 'blocked', Icon: Ban },
@@ -150,15 +150,7 @@ function readDeviceHazards(area: PilotId): DeviceHazard[] {
 }
 
 type Step = 'where' | 'route' | 'walking';
-type TextScale = 'normal' | 'large' | 'xlarge';
-type Prefs = { mapMode: MapMode; mapTheme:MapTheme; showLandmarkModels:boolean; scale: TextScale; highContrast: boolean; reduceMotion: boolean; vibrate: boolean; speak: boolean; language: ResidentLanguage; showActivity: boolean; showFrequentPlaces: boolean };
-
-const DEFAULT_PREFS: Prefs = { mapMode: '3d',mapTheme:'classic',showLandmarkModels:true, scale: 'normal', highContrast: false, reduceMotion: false, vibrate: true, speak: false, language: 'en', showActivity: true, showFrequentPlaces: true };
-const PREFS_KEY = 'townshipgo:prefs';
 const COMMUNITY_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const SCALE_PCT: Record<TextScale, string> = { normal: '100%', large: '112.5%', xlarge: '125%' };
-
-
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -193,6 +185,8 @@ const minutesOf = (r: RouteResult & { total_min?: number }) => Math.max(1, Math.
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
+/** Coordinate one resident visit. A shared URL gets a fresh screen, while the
+ * saved walking profile, active walk and private drafts survive navigation. */
 function ResidentPageContent() {
     const searchParams = useSearchParams();
     const router=useRouter();
@@ -203,7 +197,7 @@ function ResidentPageContent() {
         }catch{return {collection:{library:emptyLibrary(),warning:'Device storage is unavailable. You can still plan and download walk packs.'},draft:null,area:pilotFromParams(searchParams)};}
     });
     const area=boot.area,configuration=PILOTS[area];
-    const initialWalk = readWalkParameters(searchParams, area==='elmina'?DESTINATIONS.map(d=>d.id):[], configuration.centre);
+    const [initialWalk] = useState(() => readWalkParameters(searchParams, area === 'elmina' ? DESTINATIONS.map(d => d.id) : [], configuration.centre));
     const initialReplan = boot.collection.library.packs.find(pack => pack.id === searchParams.get('replan') && (pack.area_id ?? 'elmina') === area);
     const initialStartAsset=initialReplan?.route.start_asset_id ?? searchParams.get('startAsset') ?? undefined;
     const entryLinkResolved=useRef(false);
@@ -211,8 +205,20 @@ function ResidentPageContent() {
 
     const [userCoords, setUserCoords] = useState<[number, number]>(initialReplan?.origin ?? initialWalk.origin);
     const [startAssetId, setStartAssetId]=useState<string|undefined>(initialStartAsset);
-    const [conditionFetchedAt,setConditionFetchedAt]=useState<string|null>(null);
-    const [conditionUnavailable,setConditionUnavailable]=useState(false);
+    const onOriginReady = useCallback((data: WalkingData, fallback: [number, number]) => {
+        // Apply a shared or saved start once. A later poll must preserve the walker's selection.
+        if (!entryLinkResolved.current && initialStartAsset) {
+            const start = data.assets.find(asset => asset.id === initialStartAsset && asset.edge_id !== null);
+            if (start && !initialReplan && !initialWalk.fromLink) setUserCoords([start.lat, start.lng]);
+            entryLinkResolved.current = true;
+        }
+        if (!initialOriginUsed.current) {
+            setUserCoords(fallback);
+            initialOriginUsed.current = true;
+        }
+    }, [initialStartAsset, initialReplan, initialWalk.fromLink]);
+    const { nodes, edges, sourceWalkingData, pilotData, networkSnapshot, hazards, reports,
+        loadingDb, dataError, conditionFetchedAt, conditionUnavailable, refreshNetwork, addSubmittedReport } = useResidentNetwork(area, onOriginReady);
     const [usingGPS, setUsingGPS] = useState(false);
     const [geoBusy, setGeoBusy] = useState(false);
     const [geoMsg, setGeoMsg] = useState<string | null>(null);
@@ -222,7 +228,6 @@ function ResidentPageContent() {
     const [searchIndex,setSearchIndex]=useState(-1);
     const [showStartPicker, setShowStartPicker] = useState(false);
     const [startQuery, setStartQuery] = useState('');
-    const [pilotData,setPilotData]=useState<PilotContext|null>(null);
     const [startingWalk,setStartingWalk]=useState(false);
     const [deviceProfile, setDeviceProfile] = useState(() => {
         try { return readDeviceWalkingProfile(localStorage); } catch { return newDeviceWalkingProfile(); }
@@ -238,13 +243,7 @@ function ResidentPageContent() {
     const [planningNow,setPlanningNow]=useState(initialTime);
     const [departure, setDeparture] = useState(() => readSharedDeparture(searchParams.get('departure')));
     const [entranceId, setEntranceId] = useState(initialReplan && !initialReplan.route.return_walk && !initialReplan.route.errand_stops ? initialReplan.route.entrance.id : searchParams.get('entrance') || '');
-    const [sourceWalkingData, setWalkingData] = useState<WalkingData | null>(null);
-    const [networkSnapshot, setNetworkSnapshot] = useState<string | null>(null);
     const [exactDestination, setExactDestination] = useState<string | null>(initialReplan?.route.destination.name ?? (searchParams.get('destId')?'Requested place':null));
-    const [nodes, setNodes] = useState<PathNode[]>([]);
-    const [edges, setEdges] = useState<PathEdge[]>([]);
-    const [hazards, setHazards] = useState<HazardReport[]>([]);
-    const [reports, setReports] = useState<MaintenanceDefect[]>([]);
     const [communityRoutes, setCommunityRoutes] = useState<CommunityRoute[]>([]);
     const [communityId, setCommunityId] = useState(() => {
         const value = initialReplan?.route.community_id ?? searchParams.get('community');
@@ -276,28 +275,26 @@ function ResidentPageContent() {
         const controller=new AbortController();
         loadDiscoveryCatalogue(area,controller.signal).then(value=>{if(!controller.signal.aborted)setCatalogueLoad({data:value,ready:true});})
             .catch(()=>{if(!controller.signal.aborted)setCatalogueLoad({data:null,ready:true});});
-        const refresh=()=>loadPublicPlaces(area,controller.signal).then(value=>{if(!controller.signal.aborted)setPublicPlaces(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value);})
-            .catch(()=>{if(!controller.signal.aborted)setPublicPlaces(previous=>previous.dataset_id===null?previous:{dataset_id:null,places:[]});});
-        if(!IS_PAGES_PREVIEW)void refresh();
-        const timer=IS_PAGES_PREVIEW?null:window.setInterval(refresh,60000);
-        return ()=>{controller.abort();if(timer!==null)window.clearInterval(timer);};
+        // The public preview has a fixed catalogue. Only the server feeds new contributions.
+        const stop = !IS_PAGES_PREVIEW && pollWhileVisible(60_000, async signal => {
+            try {
+                const value = await loadPublicPlaces(area, signal);
+                if (!signal.aborted) setPublicPlaces(previous => JSON.stringify(previous) === JSON.stringify(value) ? previous : value);
+            } catch {
+                if (!signal.aborted) setPublicPlaces(previous => previous.dataset_id === null ? previous : { dataset_id: null, places: [] });
+            }
+        });
+        return () => { controller.abort(); if (stop) stop(); };
     },[area]);
     const [showTransit,setShowTransit]=useState(false);
     const [showFacilities,setShowFacilities]=useState(false);
     const [showWeather,setShowWeather]=useState(false);
     const [routePanel,setRoutePanel]=useState<'routes'|'access'|'settings'>('routes');
 
-    const [loadingDb, setLoadingDb] = useState(true);
-    const [dataError, setDataError] = useState(false);
-    const [reloadVersion, setReloadVersion] = useState(0);
 
     const [shadeData, setShadeData] = useState<ShadeDataset>();
     const shadeModel = useMemo(() => shadeData && solarModel(shadeData), [shadeData]);
-    const [areaWeather,setWeather] = useState<WalkingWeather | null>(null);
-    const [cityWeather,setCityWeather]=useState<{key:string;forecast:WalkingWeather}>();
-    const cell=area==='kuala-lumpur'?cityWeatherCell(userCoords).join(','):'';
-    const weather=area==='kuala-lumpur'?(cityWeather?.key===cell?cityWeather.forecast:null):areaWeather;
-    const [warningFeed, setWarningFeed] = useState<WeatherWarnings | null>(null);
+    const { weather, warningFeed } = useResidentWeather(area, userCoords);
     const [chosenMode, setChosenMode] = useState<Mode | null>(initialWalk.mode);
     const [errands,setErrands]=useState<ErrandRequest|null>(()=>initialReplan ? errandRequestFromRoute(initialReplan.route) : readErrands(searchParams.get('errands')));
     const [showErrands,setShowErrands]=useState(false);
@@ -352,26 +349,7 @@ function ResidentPageContent() {
     const [reportMsg, setReportMsg] = useState<string | null>(null);
 
     // Settings, sharing, confirmation
-    const [prefs, setPrefs] = useState<Prefs>(() => {
-        let stored: Partial<Prefs> | null = null;
-        try {
-            const raw = localStorage.getItem(PREFS_KEY);
-            if (raw) stored = JSON.parse(raw);
-        } catch { /* ignore inaccessible storage */ }
-        const systemReduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-        return { ...DEFAULT_PREFS,
-            mapMode: stored?.mapMode === '2d' ? '2d' : '3d',mapTheme:normaliseMapTheme(stored?.mapTheme),showLandmarkModels:stored?.showLandmarkModels!==false,
-            scale: stored?.scale === 'large' || stored?.scale === 'xlarge' ? stored.scale : 'normal',
-            highContrast: stored?.highContrast === true,
-            reduceMotion: typeof stored?.reduceMotion === 'boolean' ? stored.reduceMotion : systemReduce,
-            vibrate: stored?.vibrate !== false,
-            speak: stored?.speak === true,
-            language: stored?.language === 'ms' ? 'ms' : 'en',
-            showActivity: stored?.showActivity !== false,
-            showFrequentPlaces: stored?.showFrequentPlaces !== false,
-        };
-    });
-    const language = prefs.language === 'ms' ? 'ms' : 'en';
+    const { prefs, setPrefs, setPref, language, labelScale, canSpeak, buzz, speak } = useResidentDisplay();
     const t = (label: ResidentLabel) => residentText(language, label);
     const [showSettings, setShowSettings] = useState(false);
     const [showProfileSetup, setShowProfileSetup] = useState(() => deviceProfile.status === 'new' && !openingShared && !boot.draft);
@@ -392,7 +370,6 @@ function ResidentPageContent() {
     const [copied, setCopied] = useState(false);
     const [shareNote, setShareNote] = useState<string | null>(null);
     const canShare = typeof navigator.share === 'function';
-    const canSpeak = 'speechSynthesis' in window;
 
     /* ---------- Preferences ---------- */
     useEffect(() => {
@@ -401,129 +378,12 @@ function ResidentPageContent() {
         return () => clearTimeout(timer);
     }, [profileMessage]);
 
-    useEffect(() => {
-        try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
-    }, [prefs]);
+    // Evidence expiry and departure conditions follow local time while the planner is open.
+    useEffect(() => pollWhileVisible(60_000, async () => {
+        setPlanningNow(new Date().toISOString());
+    }), []);
 
-    useEffect(()=>{const refresh=()=>setPlanningNow(new Date().toISOString());const timer=setInterval(refresh,60000);const visible=()=>{if(document.visibilityState==='visible')refresh();};document.addEventListener('visibilitychange',visible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible);};},[]);
-
-    // Text size scales the whole page because everything is sized in rem
-    useEffect(() => {
-        const root = document.documentElement;
-        const previous = root.style.fontSize;
-        root.style.fontSize = SCALE_PCT[prefs.scale];
-        return () => { root.style.fontSize = previous; };
-    }, [prefs.scale]);
-
-    function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
-        setPrefs((p) => ({ ...p, [key]: value }));
-    }
-
-    function buzz(ms = 40) {
-        if (prefs.vibrate && typeof navigator.vibrate === 'function') navigator.vibrate(ms);
-    }
-
-    function speak(text: string, force = false) {
-        if (!force && !prefs.speak) return;
-        if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = language === 'ms' ? 'ms-MY' : 'en-MY';
-        u.rate = 0.9;
-        window.speechSynthesis.speak(u);
-    }
-
-    /* ---------- Data ---------- */
-    useEffect(() => {
-        let cancelled = false;
-        async function refreshWeather() {
-            if(area==='kuala-lumpur')return;
-            const forecast = await loadWeather(area);
-            if (!cancelled) setWeather(forecast);
-        }
-        async function refreshWarnings() {
-            const feed = await loadWeatherWarnings(area);
-            if (!cancelled) setWarningFeed(feed);
-        }
-
-        let mappedContext: PilotContext | null = null;
-        let loadedDataset: string | undefined;
-        // Resolve an entrance-only incoming link once, not on subsequent refreshes.
-        let refreshing=false;
-
-        async function loadGraph() {
-            try {
-                const [graphData, hazardData, reportData, walking,context] = await Promise.all([
-                    fetchGraph(area), loadHazards(area), loadReports('all',area), loadWalkingData(area),loadPilotContext(area),
-                ]);
-                if (cancelled) return;
-                const mapped = withMappedDetails(graphData.edges, { ...walking,
-                    area_id: area, dataset_id: walking.dataset_id ?? graphData.source.dataset_id }, context);
-                mappedContext = context;
-                loadedDataset = walking.dataset_id ?? graphData.source.dataset_id;
-                setPilotData(context);
-                if(!entryLinkResolved.current && initialStartAsset) {
-                    const start=mapped.walking.assets.find(a=>a.id===initialStartAsset && a.edge_id!==null);
-                    if(start && !initialReplan && !initialWalk.fromLink) setUserCoords([start.lat,start.lng]);
-                    entryLinkResolved.current=true;
-                }
-                if(!initialOriginUsed.current){setUserCoords(graphData.source.origin?.coordinates??context.origin.coordinates);initialOriginUsed.current=true;}
-                setNodes(graphData.nodes);
-                setNetworkSnapshot(graphData.source.snapshot_at ?? null);
-                setWalkingData(mapped.walking);
-                setEdges(mapped.edges);
-                setHazards(hazardData.hazards);
-                setReports(reportData.reports);
-                setDataError(false);
-                setConditionFetchedAt(new Date().toISOString()); setConditionUnavailable(false);
-            } catch (error) {
-                if (!cancelled) {
-                    console.error("Could not load pedestrian data:", error);
-                    setDataError(true); setConditionUnavailable(true);
-                }
-            } finally {
-                if (!cancelled) setLoadingDb(false);
-            }
-        }
-
-        async function refreshReports() {
-            if(refreshing || cancelled || document.hidden) return;
-            refreshing=true;
-            try {
-                const [live, queue, data] = await Promise.all([loadHazards(area), loadReports('all', area), loadWalkingData(area)]);
-                if (!cancelled) {
-                    if (loadedDataset && data.dataset_id && loadedDataset!==data.dataset_id) {
-                        await loadGraph();
-                        return;
-                    }
-                    setHazards(previous => JSON.stringify(previous) === JSON.stringify(live.hazards) ? previous : live.hazards);
-                    setReports(previous => JSON.stringify(previous) === JSON.stringify(queue.reports) ? previous : queue.reports);
-                    if (mappedContext) {
-                        const mapped=withMappedDetails([],data,mappedContext).walking;
-                        setWalkingData(previous => previous && JSON.stringify({...previous,as_of:''})===JSON.stringify({...mapped,as_of:''}) ? previous : mapped);
-                    }
-                    setConditionFetchedAt(new Date().toISOString()); setConditionUnavailable(false);
-                }
-            } catch { if(!cancelled)setConditionUnavailable(true); }
-            finally { refreshing=false; }
-        }
-        const onVisible=()=>{if(!document.hidden && !IS_PAGES_PREVIEW)void refreshReports();};
-        document.addEventListener('visibilitychange',onVisible);
-        void refreshWeather();
-        void refreshWarnings();
-        void loadGraph();
-        const timer = window.setInterval(refreshWeather, 15 * 60 * 1000);
-        const warningTimer = window.setInterval(refreshWarnings, 5 * 60 * 1000);
-        const reportTimer = IS_PAGES_PREVIEW ? undefined : window.setInterval(refreshReports, 30000);
-        return () => {
-            cancelled = true;
-            window.clearInterval(timer);
-            window.clearInterval(warningTimer);
-            window.clearInterval(reportTimer);
-            document.removeEventListener('visibilitychange',onVisible);
-        };
-    }, [reloadVersion,area,initialReplan,initialStartAsset,initialWalk.fromLink]);
-
+    // Shade geometry is optional. Losing this layer still allows ordinary walking searches.
     useEffect(() => {
         const controller = new AbortController();
         fetchPublicJSON<ShadeDataset>(sitePath(`/map-area/${area}-shade.json`), { signal: controller.signal },area==='kuala-lumpur').then(data => { if (!controller.signal.aborted) setShadeData(data); }).catch(() => { /* The map keeps its mapped and checked conditions. */ });
@@ -532,34 +392,26 @@ function ResidentPageContent() {
 
     useEffect(() => {
         if (IS_PAGES_PREVIEW) return;
-        let cancelled = false;
-        async function refresh() {
+        return pollWhileVisible(30_000, async signal => {
             try {
-                const { routes } = await loadCommunityRoutes(area, undefined, communityId ?? shortcutId);
-                if (!cancelled) setCommunityRoutes(previous => JSON.stringify(previous) === JSON.stringify(routes) ? previous : routes);
-            } catch { /* A temporary service outage leaves the most recent list open. */ }
-        }
-        void refresh();
-        const timer = window.setInterval(refresh, 30000);
-        return () => { cancelled = true; window.clearInterval(timer); };
+                const { routes } = await loadCommunityRoutes(area, undefined, communityId ?? shortcutId, signal);
+                if (!signal.aborted) setCommunityRoutes(previous => JSON.stringify(previous) === JSON.stringify(routes) ? previous : routes);
+            } catch { /* Keep the last published guides during a temporary outage. */ }
+        });
     }, [area, communityId, communityVersion, shortcutId]);
-
-    useEffect(()=>{
-        if(area!=='kuala-lumpur'||!cell)return;
-        let active=true;const point=cell.split(',').map(Number) as [number,number];
-        const refresh=async()=>{const forecast=await loadWeather(area,point);if(active)setCityWeather({key:cell,forecast});};
-        void refresh();const timer=window.setInterval(refresh,15*60*1000);return()=>{active=false;window.clearInterval(timer);};
-    },[area,cell]);
 
     /* ---------- Routing ---------- */
     const planningTime = departure ?? planningNow;
     const accessNotices = useMemo(() => activeAccessNotices(edges, sourceWalkingData, planningNow), [edges, sourceWalkingData, planningNow]);
     const nearbyWeatherWarning = warningFeed?.warnings.some(warning => warning.mentions_area && warning.valid_to > planningNow);
     const fixedIds = useMemo(() => new Set(reports.filter(report => report.status === 'fixed').map(report => String(report.id))), [reports]);
-    const walkingData = useMemo(() => sourceWalkingData
-        ? applyDiscoveryData(withPersonalUpdates(sourceWalkingData, library.updates.filter(update => !update.report_id || !fixedIds.has(update.report_id)), planningNow),
-            catalogue,publicPlaces.dataset_id===sourceWalkingData.dataset_id?publicPlaces.places:[]) : null,
-        [sourceWalkingData, library.updates, fixedIds, planningNow,catalogue,publicPlaces]);
+    const placesWithDetails = useMemo(() => sourceWalkingData && applyDiscoveryData(sourceWalkingData, catalogue,
+        publicPlaces.dataset_id === sourceWalkingData.dataset_id ? publicPlaces.places : []),
+        [sourceWalkingData, catalogue, publicPlaces]);
+    const personalUpdates = useMemo(() => library.updates.filter(update => !update.report_id || !fixedIds.has(update.report_id)),
+        [library.updates, fixedIds]);
+    const walkingData = useMemo(() => placesWithDetails && withPersonalUpdates(placesWithDetails, personalUpdates, planningNow),
+        [placesWithDetails, personalUpdates, planningNow]);
     const slot: TimeSlot = slotForHour(malaysiaHour(planningTime));
     const isNight = slot === 'night';
     const graph = useMemo(() => buildGraph(nodes, edges), [nodes, edges]);
@@ -575,7 +427,8 @@ function ResidentPageContent() {
     }, [walkingData, pilotData]);
     const destination = places.find(a => a.id === destId || a.external_id === destId) ?? (exactDestination ? null : places.find(a=>a.id===pilotData?.featured_ids[0])??places[0]) ?? null;
     const currentDest = destination ? { id: destination.external_id || destination.id, name: residentPlaceName(destination), coords: [destination.lat, destination.lng] as [number, number] } : {id:'',name:exactDestination||'Choose a mapped place',coords:configuration.centre};
-    const entrances = walkingData?.assets.filter(a => a.kind === 'entrance' && a.parent_id === destination?.id && a.edge_id !== null) ?? [];
+    const entrances = useMemo(() => walkingData?.assets.filter(asset =>
+        asset.kind === 'entrance' && asset.parent_id === destination?.id && asset.edge_id !== null) ?? [], [walkingData, destination?.id]);
     const connectedPlaces = useMemo(() => {
         const assets=walkingData?.assets??[];
         if(area!=='kuala-lumpur')return new Set(assets.flatMap(a=>a.edge_id!==null?[a.parent_id??a.id]:[]));
@@ -629,14 +482,15 @@ function ResidentPageContent() {
     const transitCentre = pilotData?.neighbourhoods?.find(item => item.coordinates === mapFocus)?.coordinates ?? userCoords;
     const mapAssets = useMemo(() => {
         const assets = walkingData?.assets ?? [];
-        const arrival = assets.filter(asset => asset.kind === 'entrance' && asset.parent_id === destination?.id && asset.edge_id !== null);
         const nearby = assets.filter(asset => (['rest', 'toilet', 'water', 'shelter', 'transit'].includes(asset.kind) && asset.source !== 'gtfs') ||
             (asset.kind === 'destination' && asset.category === 'healthcare'));
-        nearby.sort((a, b) => metres([a.lng, a.lat], [pinCentre[1], pinCentre[0]]) - metres([b.lng, b.lat], [pinCentre[1], pinCentre[0]]));
+        const centre: [number, number] = [pinCentre[1], pinCentre[0]];
+        const closest = nearby.map(asset => ({ asset, distance: metres([asset.lng, asset.lat], centre) }))
+            .sort((a, b) => a.distance - b.distance).slice(0, step === 'route' || view === 'walk' ? 9 : 15);
         const itinerary=(view==='walk'&&walkSession?walkSession.pack.route:plan?.routes.direct)?.errand_stops??[];
-        const points=[...itinerary.map(stop=>stop.entrance),...arrival,...nearby.slice(0,step==='route'||view==='walk'?9:15)];
+        const points=[...itinerary.map(stop=>stop.entrance),...entrances,...closest.map(item => item.asset)];
         return [...new Map(points.map(asset=>[asset.id,asset])).values()];
-    }, [walkingData, destination, pinCentre, step, view,plan,walkSession]);
+    }, [walkingData, entrances, pinCentre, step, view,plan,walkSession]);
     const recommended: Mode = plan?.recommended ?? (isNight ? 'safest' : 'coolest');
 
     const visibleModes = ROUTE_MODES.filter(mode => plan?.routes[mode] && !(isNight && mode === 'coolest'));
@@ -850,6 +704,14 @@ function ResidentPageContent() {
         setPanelMinimized(false);
     }
 
+    /** Starting, saving and downloading use the same origin and the last successful
+     * feed timestamp, even when an unchanged feed reused the planner snapshot. */
+    function packRoute(route: JourneyRoute, data: WalkingData) {
+        const origin = selectedCommunity?.path?.coordinates[0] ?? userCoords;
+        return createWalkPack(route, profile, tripNeeds, origin, edges,
+            { ...data, as_of: conditionFetchedAt ?? data.as_of }, undefined, networkSnapshot);
+    }
+
     async function startWalk() {
         if (walkSession && !sessionFinished) {
             const sessionArea = walkSession.pack.area_id ?? 'elmina';
@@ -875,7 +737,7 @@ function ResidentPageContent() {
         catch{setLibraryMessage('The current route could not be checked. Please refresh and try again.');return;}finally{setStartingWalk(false);}
         const route = fresh?.routes[shownMode];
         if (!route) { setLibraryMessage('This route no longer matches your needs for a walk starting now. Refresh and review the route before setting out.'); return; }
-        const pack = createWalkPack(route, profile, tripNeeds, selectedCommunity?.path?.coordinates[0] ?? userCoords, edges, walkingData, undefined, networkSnapshot);
+        const pack = packRoute(route, walkingData);
         setWalkSession({ id: crypto.randomUUID(), pack, started_at: now, elapsed_ms: 0, track: emptyTrack() });
         setSessionFinished(false); setLivePoint(null); setView('walk');
         setPanelMinimized(true);
@@ -915,7 +777,7 @@ function ResidentPageContent() {
         setMapFocus(undefined);
         setExactDestination(pack.route.destination.name);
         setReturning(!!pack.route.return_walk); setDestId(pack.route.destination.external_id || pack.route.destination.id); setEntranceId(pack.route.return_walk || pack.route.errand_stops ? '' : pack.route.entrance.id);
-        setDeparture(new Date().toISOString()); setChosenMode(null); setStep('route'); setView('plan'); setPanelMinimized(false); setReloadVersion(v => v + 1); }
+        setDeparture(new Date().toISOString()); setChosenMode(null); setStep('route'); setView('plan'); setPanelMinimized(false); refreshNetwork(); }
     function planErrandJourney(request:ErrandRequest,budget:number) {
         setApproachPlace(null);setQuestDistance(undefined);
         setRoutePanel('routes');setErrands(request);setBudgetOverride(budget);setReturning(false);setCommunityId(null);setEntranceId('');setChosenMode('direct');
@@ -923,7 +785,7 @@ function ResidentPageContent() {
     }
     function saveUsualRoute(label:string,enabled:boolean) {
         if(!activeRoute||!walkingData)return;
-        const saved=createWalkPack(activeRoute,profile,tripNeeds,selectedCommunity?.path?.coordinates[0]??userCoords,edges,walkingData,undefined,networkSnapshot);
+        const saved = packRoute(activeRoute, walkingData);
         const existing=libraryRef.current.packs.find(pack=>pack.id===routineEditId && pack.routine);
         const pack:WalkPack={...saved,id:existing?.id??saved.id,routine:{label,enabled}};
         if(changeLibrary({...libraryRef.current,packs:[pack,...libraryRef.current.packs.filter(p=>p.id!==pack.id)]})){
@@ -935,7 +797,7 @@ function ResidentPageContent() {
     }
     async function savePack() {
         if (!activeRoute || !walkingData) return;
-        const pack = createWalkPack(activeRoute, profile, tripNeeds, selectedCommunity?.path?.coordinates[0] ?? userCoords, edges, walkingData, undefined, networkSnapshot);
+        const pack = packRoute(activeRoute, walkingData);
         if (!changeLibrary({ ...libraryRef.current, packs: [pack, ...libraryRef.current.packs] })) return;
         setSavingPack(true);
         const ready = await enableOfflineViewer(); setSavingPack(false);
@@ -962,7 +824,7 @@ function ResidentPageContent() {
             const next = { ...libraryRef.current, updates: libraryRef.current.updates.map(u => u.id === update.id
                 ? { ...u, shared_at: new Date().toISOString(), report_id: String(report.id) } : u) };
             if (!changeLibrary(next)) { libraryRef.current = next; setLibrary(next); setLibraryMessage('The report was shared, but this browser could not update its device copy.'); }
-            setReloadVersion(v => v + 1); return true;
+            refreshNetwork(); return true;
         } catch { return false; }
     }
 
@@ -1168,8 +1030,7 @@ function ResidentPageContent() {
                 const { hazard, report } = await submitReport({
                     area_id: area, edge_id: reportAsset ? undefined : reportEdge?.id, asset_id: reportAsset?.id, lat, lng, kind: selectedKind, description: reportDescription, ...observation, ...(selectedKind==='check_requested' && requestedField?{requested_field:requestedField}:{}),
                 });
-                setHazards(previous => [...previous, hazard]);
-                setReports(previous => [report, ...previous]);
+                addSubmittedReport(hazard, report);
                 const receipt: Record<string, string | true> = { ...reportReceipts, [String(report.id)]: (keepReportPhoto && reportPhoto) || true };
                 try { localStorage.setItem(receiptKey(area), JSON.stringify(receipt)); }
                 catch {
@@ -1178,7 +1039,6 @@ function ResidentPageContent() {
                     catch { /* The current session can still show the report. */ }
                 }
                 setReportReceipts(receipt);
-                setReloadVersion(value => value + 1);
                 setReportMsg(t('Report sent to maintenance.'));
                 speak(language === 'ms' ? 'Laporan anda telah dihantar.' : 'Your report was sent.');
             }
@@ -1230,11 +1090,13 @@ function ResidentPageContent() {
     /* ---------- Derived display values ---------- */
     const selectedStart = startPoints.find(point => Math.abs(point.coordinates[0] - userCoords[0]) < 1e-7
         && Math.abs(point.coordinates[1] - userCoords[1]) < 1e-7);
+    const placesById = useMemo(() => new Map(places.map(place => [place.id, place])), [places]);
     const startName = (point: StartPoint) => {
-        const place = places.find(asset => asset.id === point.id);
+        const place = placesById.get(point.id);
         return place ? residentPlaceName(place) : point.label;
     };
-    const originLabel = selectedCommunity ? t('Community route start') : usingGPS ? t('Your location') : startAssetId && walkingData?.assets.find(a=>a.id===startAssetId) ? walkingData.assets.find(a=>a.id===startAssetId)!.name : selectedStart ? startName(selectedStart)
+    const startingAsset = useMemo(() => startAssetId && walkingData?.assets.find(asset => asset.id === startAssetId), [startAssetId, walkingData]);
+    const originLabel = selectedCommunity ? t('Community route start') : usingGPS ? t('Your location') : startingAsset ? startingAsset.name : selectedStart ? startName(selectedStart)
         : loadingDb ? configuration.origin_label : t('Your chosen starting point');
     const availableStarts = showStartPicker ? startPoints.filter(point => startName(point).toLowerCase().includes(startQuery.trim().toLowerCase())) : [];
 
@@ -1341,7 +1203,13 @@ function ResidentPageContent() {
             }
             setChosenMode(mode??null);
         }} onReport={asset=>{setShowDiscovery(false);openAssetReport(asset);}} language={language} />;
-    const quickUpdate = <QuickConditionUpdate area={area} dataset={walkingData?.dataset_id} edges={edges.filter(e => activeRoute?.edge_ids.includes(e.id))} facilities={walkingData?.assets ?? []} onSave={saveUpdate} onShare={shareUpdate} />;
+    // Keep the path picker's map order without scanning every route ID for every city edge.
+    const reportableRouteEdges = useMemo(() => {
+        if (!activeRoute) return [];
+        const ids = new Set(activeRoute.edge_ids);
+        return edges.filter(edge => ids.has(edge.id));
+    }, [edges, activeRoute]);
+    const quickUpdate = <QuickConditionUpdate area={area} dataset={walkingData?.dataset_id} edges={reportableRouteEdges} facilities={walkingData?.assets ?? []} onSave={saveUpdate} onShare={shareUpdate} />;
     const routeReady = Boolean(activeRoute && !loadingDb && !journeySearch.pending);
     const choosingRoute = view === 'plan' && step === 'route';
     const noRoute = choosingRoute && catalogueLoad.ready && !activeRoute && !loadingDb && !journeySearch.pending;
@@ -1449,9 +1317,7 @@ function ResidentPageContent() {
             {view !== 'profile' && dataError && (
                 <div role="alert" className="tg-banner">
                     <span>We could not load the walking paths.</span>
-                    <button className="tg-btn" style={{ width: 'auto' }} onClick={() => {
-                        setLoadingDb(true); setReloadVersion((version) => version + 1);
-                    }}>Try again</button>
+                    <button className="tg-btn" style={{ width: 'auto' }} onClick={refreshNetwork}>Try again</button>
                     {library.packs.length > 0 && <a href={sitePath('/offline-walks.html')} className="font-bold underline">Open offline walks</a>}
                 </div>
             )}
@@ -1461,7 +1327,7 @@ function ResidentPageContent() {
                 <ResidentMap
                     area={area}
                     language={language}
-                    labelScale={parseFloat(SCALE_PCT[prefs.scale] ?? '100') / 100}
+                    labelScale={labelScale}
                     mapMode={prefs.mapMode === '2d' ? '2d' : '3d'}
                     onMapModeChange={mode => setPref('mapMode', mode)}
                     mapTheme={prefs.mapTheme} onMapThemeChange={value=>setPref('mapTheme',value)}
@@ -1552,7 +1418,7 @@ function ResidentPageContent() {
                 {view !== 'walk' && <div ref={panelBodyRef} id="walking-panel" className="tg-panel-body">
                     {view==='saved'&&<header className="tg-saved-heading"><span className="tg-kicker"><LockKeyhole size={15} aria-hidden/>{t('On this device')}</span><h1>{t('Saved journeys')}</h1><p>{t('Review familiar walks and keep useful routes for later.')}</p></header>}
                     {view === 'saved' && <UsualRoutes packs={library.packs} feeds={routineFeeds} now={planningNow} language={language} onMonitor={monitorUsualRoute}
-                        onReplan={replanPack} onRefresh={()=>{setReloadVersion(v=>v+1);setRoutineRefresh(v=>v+1);}}
+                        onReplan={replanPack} onRefresh={()=>{refreshNetwork();setRoutineRefresh(v=>v+1);}}
                         onPlan={()=>{setView('plan');setStep('where');clearGroup();setTripProfile(null);setBudgetOverride(null);setQuestDistance(undefined);setErrands(null);setCommunityId(null);setReturning(false);setChosenMode(null);setRoutineEditId(null);setPanelMinimized(false);}}/>}
                     {view === 'saved' && <SavedWalks library={library} profile={deviceProfile.settings.profile} pace={deviceProfile.settings.needs.speed_mps} area={area} reports={reports} onChange={changeLibrary} onReplan={replanPack} onFeedback={saveFeedback}
                         onUsePace={useSavedWalkingPace} onShare={shareUpdate} />}
@@ -1592,7 +1458,7 @@ function ResidentPageContent() {
                             <details className="tg-details">
                                 <summary>{t('More walking options')}</summary>
                                 <div className="tg-stack">
-                                    <button type="button" className="tg-text-action text-left" onClick={() => setReloadVersion(version => version + 1)}>Refresh paths and checks</button>
+                                    <button type="button" className="tg-text-action text-left" onClick={() => refreshNetwork()}>Refresh paths and checks</button>
                                     <Link href={'/verification?area=' + area} className="tg-btn">Places and verification coverage<ArrowUpRight size={17} aria-hidden/></Link>
                                     <PilotSources area={area} context={pilotData ?? undefined} />
                                 </div>
@@ -1667,7 +1533,7 @@ function ResidentPageContent() {
                                         <RouteDetails route={activeRoute} />
                                         <div className="grid grid-cols-2 gap-2">
                                             <button className="tg-btn" disabled={savingPack} onClick={() => void savePack()}><Bookmark size={18} aria-hidden />{savingPack ? 'Preparing…' : 'Save offline'}</button>
-                                            <button className="tg-btn" onClick={() => { if (walkingData) downloadPack(createWalkPack(activeRoute, profile, tripNeeds, userCoords, edges, walkingData, undefined, networkSnapshot)); }}>Download walk pack</button>
+                                            <button className="tg-btn" onClick={() => { if (walkingData) downloadPack(packRoute(activeRoute, walkingData)); }}>Download walk pack</button>
                                             {canSpeak && <button className="tg-btn" onClick={readRouteAloud}><Volume2 size={18} aria-hidden />Read aloud</button>}
                                         </div>
                                     </>}
@@ -1855,60 +1721,7 @@ function ResidentPageContent() {
                 </Sheet>
             )}
 
-            {showSettings && (
-                <Sheet title={t('Text and display')} onClose={() => setShowSettings(false)} language={language}>
-                    <div className="tg-stack">
-                        <label className="tg-label">{t('App language')}
-                            <select className="tg-input" value={language} onChange={event => setPref('language', event.target.value === 'ms' ? 'ms' : 'en')}>
-                                <option value="en" lang="en">English</option><option value="ms" lang="ms">Bahasa Melayu</option>
-                            </select>
-                        </label>
-                        <p className="tg-label">{t('Text size')}</p>
-                        <div role="radiogroup" aria-label={t('Text size')} className="grid grid-cols-3 gap-2">
-                            {([['normal', 'Normal'], ['large', 'Large'], ['xlarge', 'Extra large']] as [TextScale, ResidentLabel][]).map(([v, label]) => (
-                                <button
-                                    key={v}
-                                    role="radio"
-                                    aria-checked={prefs.scale === v}
-                                    className="tg-card tg-card-center"
-                                    style={{ padding: '.6rem .4rem' }}
-                                    onClick={() => setPref('scale', v)}
-                                >
-                                    {t(label)}
-                                </button>
-                            ))}
-                        </div>
-
-                        <SettingSwitch
-                            label={t('High contrast')} language={language}
-                            hint="Black text, white background, thicker borders"
-                            checked={prefs.highContrast}
-                            onChange={(v) => setPref('highContrast', v)}
-                        />
-                        <SettingSwitch
-                            label={t('Reduce movement')} language={language}
-                            hint="The map jumps instead of gliding"
-                            checked={prefs.reduceMotion}
-                            onChange={(v) => setPref('reduceMotion', v)}
-                        />
-                        <SettingSwitch
-                            label={t('Vibrate when I tap')} language={language}
-                            hint="A short buzz to confirm a tap"
-                            checked={prefs.vibrate}
-                            onChange={(v) => setPref('vibrate', v)}
-                        />
-                        {canSpeak && (
-                            <SettingSwitch
-                                label={t('Spoken directions and updates')} language={language}
-                                hint={t('Hear route updates when GPS guidance is enabled.')}
-                                checked={prefs.speak}
-                                onChange={(v) => setPref('speak', v)}
-                            />
-                        )}
-                        <p className="tg-small" style={{ margin: 0 }}>Your choices are saved on this device.</p>
-                    </div>
-                </Sheet>
-            )}
+            {showSettings && <DisplaySettings prefs={prefs} setPref={setPref} canSpeak={canSpeak} onClose={() => setShowSettings(false)} />}
 
             {showShare && (
                 <Sheet title="Share your walk" onClose={() => setShowShare(false)} language={language}>

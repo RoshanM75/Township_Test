@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadCurrentPilot } from './osm-release-selection.mjs';
 
-const base = process.env.AUDIT_PREVIEW_URL || 'http://127.0.0.1:4173/Township_Test';
-if (!['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname)) throw Error('Run against a local static preview.');
-const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({headless: true,
-    ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
+import { launchPilotBrowser, localPilotUrl } from './pilot-browser.mjs';
+
+const base = localPilotUrl(process.argv[2] || process.env.AUDIT_PREVIEW_URL);
+const browser = await launchPilotBrowser();
 try {
     const pilot = await loadCurrentPilot('um-campus');
     const edge = pilot.graph.edges.find(e => e.geometry.length >= 2 && e.kind !== 'steps');

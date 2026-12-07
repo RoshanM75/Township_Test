@@ -1,10 +1,10 @@
 // Run against an already-built local server or Pages preview. No data is submitted.
 import assert from 'node:assert/strict';
 import { checkRepairPackages } from './check-repair-package-ui.mjs';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const base = (process.argv[2] || 'http://127.0.0.1:4173/Township_Test').replace(/\/$/, '');
-if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname)) throw Error('Run this check against a local test build.');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
+import { launchPilotBrowser, localPilotUrl } from './pilot-browser.mjs';
+
+const base = localPilotUrl(process.argv[2]);
+const browser = await launchPilotBrowser();
 try {
     for (const width of [320, 390, 1280]) {
         const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });

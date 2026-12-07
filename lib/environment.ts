@@ -1,6 +1,6 @@
 import type { PathEdge } from './routing.ts';
 import { slotForHour } from './routing.ts';
-import { evidenceFor, malaysiaHour } from './verification.ts';
+import { checksByTarget, evidenceFor, malaysiaHour } from './verification.ts';
 import type { VerificationRecord } from './walking.ts';
 import { pathShade } from './route-shade.ts';
 import type { SolarModel } from './solar-shade.ts';
@@ -30,12 +30,7 @@ function conditionLabel(field: string, value: unknown) {
 /** Display information only. Layer colours never change route feasibility or
  * turn missing information into a positive accessibility/safety assessment. */
 export function environmentSegments(edges: PathEdge[], records: VerificationRecord[], instant: string, layer: EnvironmentLayer, solar?: SolarModel): EnvironmentSegment[] {
-    const grouped = new Map<string, VerificationRecord[]>();
-    for (const record of records) {
-        const key = `${record.target_type}:${record.target_id}`;
-        if (!grouped.has(key)) grouped.set(key, []);
-        grouped.get(key)!.push(record);
-    }
+    const grouped = checksByTarget(records);
     const slot = slotForHour(malaysiaHour(instant));
     const time = Date.parse(instant);
     return edges.filter(edge => edge.pedestrian_access !== false && edge.kind !== 'street').map<EnvironmentSegment>(edge => {

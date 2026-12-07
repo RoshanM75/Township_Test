@@ -23,6 +23,7 @@ import { loadReports, checkReport, markReportFixed, updateRepairCase, loadWalkin
 import type { MaintenanceDefect } from '@/lib/types';
 import { PILOTS,pilotFromParams,isPilotAvailable,type PilotId } from '@/lib/pilots';
 import { useClientReady } from '@/lib/use-client-ready';
+import { pollWhileVisible } from '@/lib/visible-poll';
 import PilotSelector from '@/components/walking/PilotSelector';
 import ReviewerAccess, { useReviewerKey } from '@/components/review/ReviewerAccess';
 import { reportStatus } from '@/lib/report-status';
@@ -140,26 +141,30 @@ function DashboardWorkspace({area,initial}:{area:PilotId;initial:Section}) {
     const [refreshVersion, setRefreshVersion] = useState(0);
 
     useEffect(() => {
-        let cancelled = false;
-        async function loadData(silent = false) {
+        async function loadData(signal: AbortSignal) {
             try {
-                const [{ reports }, walking] = await Promise.all([loadReports(operatorKey?'all':'open', area, operatorKey), loadWalkingData(area)]);
-                if (cancelled) return;
+                const [{ reports }, walking] = await Promise.all([
+                    loadReports(operatorKey ? 'all' : 'open', area, operatorKey, signal), loadWalkingData(area, undefined, signal),
+                ]);
+                if (signal.aborted) return;
                 setDefects(reports.filter(r=>r.status!=='fixed'));
                 setClosed(reports.filter(r=>r.status==='fixed'));
                 setAssets(walking.assets);
                 setLoadError('');
                 setLastUpdated(new Date());
             } catch (err) {
-                if (!cancelled) setLoadError(err instanceof Error ? err.message : 'The report queue could not be loaded.');
+                if (!signal.aborted) setLoadError(err instanceof Error ? err.message : 'The report queue could not be loaded.');
             } finally {
-                if (!cancelled && !silent) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         }
 
-        void loadData();
-        const timer = IS_PAGES_PREVIEW ? undefined : setInterval(() => void loadData(true), POLL_MS);
-        return () => { cancelled = true; clearInterval(timer); };
+        // A published snapshot needs one read. Private queues refresh while visible
+        // and changing the staff identity cancels the previous queue request.
+        if (!IS_PAGES_PREVIEW) return pollWhileVisible(POLL_MS, loadData);
+        const controller = new AbortController();
+        void loadData(controller.signal);
+        return () => controller.abort();
     }, [refreshVersion, area, operatorKey]);
 
     // Notices fade away on their own

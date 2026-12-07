@@ -1,3 +1,4 @@
+import { MinPriorityQueue } from './min-priority-queue.ts';
 import { buildGraph, evaluateEdge, indexHazards, PROFILES, slotForHour, type PathNode, type PathEdge, type HazardReport, type Profile, requiresStepFreeProfile } from './routing.ts';
 import type { WalkingData, WalkingAsset, PlanningInput, VerificationRecord, ObservationValue } from './walking.ts';
 import { DEFAULT_NEEDS } from './walking.ts';
@@ -7,7 +8,7 @@ import { solarModel,type ShadeDataset } from './solar-shade.ts';
 import { pathShade,groupShadeChecks } from './route-shade.ts';
 import { projectPoint,pointAt,metres } from './walking-geometry.ts';
 import { assetFacts, edgeRestrictions, observedEdge, usableAccess, requiredEdgeFields } from './route-conditions.ts';
-import { openingAt, malaysiaHour, isConfirmed, evidenceFor } from './verification.ts';
+import { edgeCheckLookup, openingAt, malaysiaHour, isConfirmed, evidenceFor } from './verification.ts';
 import { placeHours } from './place-details.ts';
 import { unavailableAssetIds } from './report-status.ts';
 import type { MaintenanceDefect } from './types.ts';
@@ -73,12 +74,6 @@ export function connectionScenario(from:PathNode,to:PathNode):RepairScenario|nul
 }
 export interface CatchmentMetrics { full_path_m:number;roof_m:number;shade_m:number;unknown_shade_m:number;rest_places:number }
 
-class Queue {
-    private list: Array<[number,number]>=[];
-    push(item:[number,number]){const a=this.list;a.push(item);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[i],a[p]]=[a[p],a[i]];i=p;}}
-    pop(){const a=this.list;if(!a.length)return undefined;const first=a[0],last=a.pop()!;if(a.length){a[0]=last;let i=0;for(;;){const l=i*2+1,r=l+1;let m=i;if(l<a.length&&a[l][0]<a[m][0])m=l;if(r<a.length&&a[r][0]<a[m][0])m=r;if(m===i)break;[a[i],a[m]]=[a[m],a[i]];i=m;}}return first;}
-}
-
 /** A bounded, directed walking-network catchment. Measures reachable mapped
  * destinations, not population, real users, or a new safety certification. */
 export function detailedCatchment(nodes:PathNode[],raw:PathEdge[],data:WalkingData,hazards:HazardReport[],request:Omit<ImpactRequest,'scenarios'>,shade?:ShadeDataset,includeMap=false) {
@@ -86,18 +81,28 @@ export function detailedCatchment(nodes:PathNode[],raw:PathEdge[],data:WalkingDa
     const needs={...DEFAULT_NEEDS, max_slope_pct:profile==='wheelchair'?8.33:20, step_free:requiresStepFreeProfile(profile), avoid_uncontrolled_crossings:request.controlledCrossings===true, budget_min:request.minutes};
     const input:Pick<PlanningInput,'profile'|'needs'|'departure_at'>={profile,needs,departure_at:at};
     const limit=request.minutes*60;
-    const edges=raw.filter(e=>e.kind!=='street'&&e.pedestrian_access!==false&&e.geometry.length>=2).map(edge=>observedEdge(edge,data.verifications,at));
-    const closest=edges.map(edge=>({edge,...projectPoint(edge.geometry,[request.origin[1],request.origin[0]])})).sort((a,b)=>a.distance-b.distance)[0];
+    const pathChecks = edgeCheckLookup(data.verifications);
+    const edges=raw.filter(e=>e.kind!=='street'&&e.pedestrian_access!==false&&e.geometry.length>=2).map(edge=>observedEdge(edge,pathChecks(edge),at));
+    // Keep the first equally close path, matching the original stable distance sort.
+    const origin: [number, number] = [request.origin[1], request.origin[0]];
+    let closest: { edge: PathEdge; distance: number; fraction: number } | undefined;
+    for (const edge of edges) {
+        const projection = projectPoint(edge.geometry, origin);
+        if (!closest || projection.distance < closest.distance) closest = { edge, ...projection };
+    }
     if(!closest || closest.distance>50)return null;
     if(!Number.isFinite(limit)||limit<=0)return null;
     const anchors:PathAnchor[]=[{key:'start',edge_id:closest.edge.id,fraction:closest.fraction}];
     for(const a of data.assets)if(a.edge_id!==null&&a.edge_fraction!==null)anchors.push({key:a.id,edge_id:a.edge_id,fraction:a.edge_fraction});
     const split=splitPathAnchors(nodes,edges,anchors),graph=buildGraph(split.nodes,split.edges);
     const indexed=indexHazards(hazards);
-    const allowed=new Set(edges.filter(edge=>!edgeRestrictions(edge,input,data.verifications,'direct',indexed.get(edge.id)??[]).length).map(e=>e.id));
+    const allowed=new Set(edges.filter(edge=>!edgeRestrictions(edge,input,pathChecks(edge),'direct',indexed.get(edge.id)??[]).length).map(e=>e.id));
     const ctx={profile,mode:'direct' as const,slot:slotForHour(malaysiaHour(at)),hazards:indexed,speedMps:speed};
     const start=split.anchors.get('start')!;
-    const distance=new Map<number,number>([[start,closest.distance/speed]]),queue=new Queue();queue.push([closest.distance/speed,start]);
+    const startSeconds = closest.distance / speed;
+    const distance = new Map<number, number>([[start, startSeconds]]);
+    const queue = new MinPriorityQueue<[number, number]>(([seconds]) => seconds);
+    queue.push([startSeconds, start]);
     const cost=new Map<number,number>();
     for(let next=queue.pop();next;next=queue.pop()){
         const [seconds,node]=next;if(seconds!==distance.get(node)||seconds>limit)continue;
@@ -150,8 +155,9 @@ export function detailedCatchment(nodes:PathNode[],raw:PathEdge[],data:WalkingDa
         if(includeMap)lines.push(edge.geometry);
         const id=edge.source_edge_id!;
         if(!dated.has(id)){
-            const observed=evidenceFor(data.verifications,edge.is_crossing?'crossing':'path',id,at);
-            dated.set(id,requiredEdgeFields(originals.get(id)??edge,input,'direct',at,data.verifications).every(field=>isConfirmed(observed,field)));
+            const records = pathChecks(edge, id);
+            const observed=evidenceFor(records,edge.is_crossing?'crossing':'path',id,at);
+            dated.set(id,requiredEdgeFields(originals.get(id)??edge,input,'direct',at,records).every(field=>isConfirmed(observed,field)));
         }
         if(!dated.get(id))uncheckedMetres+=edge.length_m;
         metrics.full_path_m+=edge.length_m;
@@ -168,6 +174,8 @@ export function impactCatchment(nodes:PathNode[],raw:PathEdge[],data:WalkingData
     return detailedCatchment(nodes,raw,data,hazards,request)?.destinations??null;
 }
 
+/** Derive a scenario snapshot. Only the proposed fields on the selected target
+ * are replaced. The caller keeps its original hazards and observations. */
 export function simulateRepair(data: WalkingData, edges: PathEdge[], hazards: HazardReport[], scenario: RepairScenario, at: string) {
     const target=scenario.target==='edge'?edges.find(e=>String(e.id)===scenario.target_id):data.assets.find(a=>a.id===scenario.target_id);
     if(!target)return null;

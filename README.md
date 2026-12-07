@@ -143,6 +143,8 @@ The dashboard starts empty. It no longer substitutes invented maintenance report
 
 ## Checks and production startup
 
+For a pilot release, use the [maintenance and testing guide](docs/maintaining-the-pilot.md). It maps each part of the app to its source and tests, and covers the production server, mobile preview and offline planner.
+
 ```bash
 npm run lint
 npm run typecheck

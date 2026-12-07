@@ -1,4 +1,5 @@
 import 'server-only';
+import { checksByTarget } from '../verification.ts';
 import {getPool} from './postgres.ts';
 import { readGraph, readReports } from './repository.ts';
 import { pilotContext } from './pilots.ts';
@@ -49,14 +50,12 @@ export async function operatorTargets(area: PilotId) {
     const asOf = new Date().toISOString();
     const data: WalkingData = walking;
     const byTarget = new Map(responsibilities.map(row => [targetKey(row), row]));
-    const byEvidence = new Map<string, WalkingData['verifications']>();
-    for (const record of data.verifications) {
-        const key = `${record.target_type}:${record.target_id}`;
-        const records = byEvidence.get(key) ?? [];
-        records.push({ ...record, observed_at: new Date(record.observed_at).toISOString(),
-            created_at: new Date(record.created_at).toISOString(), valid_until: record.valid_until ? new Date(record.valid_until).toISOString() : null });
-        byEvidence.set(key, records);
-    }
+    // PostgreSQL timestamps must use the same ISO representation as browser snapshots.
+    const byEvidence = checksByTarget(data.verifications.map(record => ({ ...record,
+        observed_at: new Date(record.observed_at).toISOString(),
+        created_at: new Date(record.created_at).toISOString(),
+        valid_until: record.valid_until ? new Date(record.valid_until).toISOString() : null,
+    })));
     const makeTarget = (target_type: OperatorTarget['target_type'], target_id: string, kind: TargetKind, name: string,
         geometry: OperatorTarget['geometry']): OperatorTarget => {
         const verificationType = kind === 'path' || kind === 'crossing' || kind === 'entrance' ? kind : 'facility';

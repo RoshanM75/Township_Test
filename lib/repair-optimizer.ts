@@ -115,6 +115,8 @@ function modelComparison(before: Catchment, after: Catchment, essential: Set<str
         uncheckedBefore:before.uncheckedMetres, uncheckedAfter:after.uncheckedMetres, score };
 }
 
+/** Compare affordable packages on private graph copies. Price and score are separate
+ * from field evidence. Include a zero-spend baseline and return each origin/profile's result. */
 export function optimizeRepairs(snapshot: PlanningSnapshot, request: RepairRequest) {
     const budgetSen = moneyInSen(request.budget);
     const {profiles,origins,departure_at,priority} = request;

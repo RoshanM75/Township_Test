@@ -110,7 +110,6 @@ export function observedEdge(edge: PathEdge, records: WalkingData['verifications
 type Requirements = Pick<PlanningInput, 'profile' | 'needs' | 'departure_at'>;
 
 export function requiredEdgeFields(edge: PathEdge, input: Requirements, mode: Mode, at = input.departure_at, records: WalkingData['verifications'] = []) {
-    const e = evidenceFor(records, edge.is_crossing ? 'crossing' : 'path', edge.id, at);
     const needed = ['path_open', 'surface_rating', 'slope_pct'];
     if(input.needs.require_tactile_continuity)needed.push('tactile_continuous');
     if(edge.world&&(edge.world.levels.length>1||['stairs','ramp','lift','bridge','underpass'].includes(edge.world.connector??'')))needed.push('level_connection_checked');
@@ -123,7 +122,10 @@ export function requiredEdgeFields(edge: PathEdge, input: Requirements, mode: Mo
         if (input.needs.step_free || requiresStepFreeProfile(input.profile)) needed.push('has_kerb_ramp');
     }
     const slot = slotForHour(malaysiaHour(input.departure_at));
-    if (mode === 'coolest' && slot !== 'night' && !(edge.covered && isConfirmed(e, 'covered'))) needed.push(`shade_${slot}`);
+    if (mode === 'coolest' && slot !== 'night') {
+        const checkedRoof = edge.covered && isConfirmed(evidenceFor(records, edge.is_crossing ? 'crossing' : 'path', edge.id, at), 'covered');
+        if (!checkedRoof) needed.push(`shade_${slot}`);
+    }
     if (mode === 'sheltered') needed.push('covered');
     if (slot === 'night') needed.push('lit_ratio');
     return needed;

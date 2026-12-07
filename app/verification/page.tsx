@@ -24,6 +24,8 @@ const Map = dynamic(() => import('@/components/map/InteractiveMap'), { ssr: fals
 const control = 'mt-1 min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-slate-900';
 const button = 'min-h-11 rounded-xl bg-[#A4262C] px-4 py-3 font-bold text-white disabled:opacity-50';
 
+/** Scope observations and staff actions to the selected pilot and signed-in reviewer.
+ * The same mapped target is carried from a survey assignment into its evidence form. */
 function VerificationWorkspace({ area, initialTarget, initialType }: { area: PilotId; initialTarget: string; initialType: VerificationTarget }) {
     const router=useRouter();
     const [reviewerKey, setReviewerKey, role] = useReviewerKey(area);

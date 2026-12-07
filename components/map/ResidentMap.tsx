@@ -17,6 +17,8 @@ import type { InteractiveMapProps } from './InteractiveMap';
 import { malaysiaTimeLabel, residentText, type ResidentLabel } from '@/lib/resident-language';
 import './resident-map.css';
 
+// Both renderers display the same route and evidence. Load the chosen map engine
+// in the browser so phones using the 2D fallback can still plan a walk.
 const Map2D = dynamic(() => import('./InteractiveMap'), { ssr: false });
 const Map3D = dynamic(() => import('./ResidentMap3D'), { ssr: false });
 
