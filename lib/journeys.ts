@@ -1,6 +1,6 @@
 import { buildGraph, buildRoute, evaluateEdge, indexHazards, MODE_WEIGHTS, PROFILES, requiresStepFreeProfile, reachableNodes, shortestPath, slotForHour,
     type Graph, type PathEdge, type PathNode, type Mode, type HazardReport, type CostContext, type PathResult } from './routing.ts';
-import { DEFAULT_NEEDS, COMFORT_PREFERENCES, type WalkingNeeds, type WalkingAsset, type WalkingData, type PlanningInput, type JourneyPlan, type JourneyRoute, type JourneyStep } from './walking.ts';
+import { DEFAULT_NEEDS, COMFORT_PREFERENCES, type WalkingNeeds, type WalkingAsset, type WalkingData, type PlanningInput, type JourneyPlan, type JourneyRoute, type JourneyStep, type RecommendationFactor, type RouteRecommendation } from './walking.ts';
 import { evidenceFor, isConfirmed, malaysiaHour, openingAt } from './verification.ts';
 import { metres, pointAt, projectPoint } from './walking-geometry.ts';
 import { splitPathAnchors, type PathAnchor } from './path-anchors.ts';
@@ -469,14 +469,35 @@ export function planJourney(nodes: PathNode[], edges: PathEdge[], data: WalkingD
     const available = MODES.filter(m => routes[m] && !(slot === 'night' && m === 'coolest'));
     const standard = available.filter(mode => mode !== 'sheltered');
     const personalised = !!input.needs.comfort?.length;
-    const recommended = (personalised || rainLikely ? available : standard.length ? standard : available).sort((a, b) => {
-        const ra = routes[a]!, rb = routes[b]!;
-        if (personalised) return preferenceRank(ra, input.needs, slot, speed) - preferenceRank(rb, input.needs, slot, speed) + (rainLikely?(ra.unsheltered_m-rb.unsheltered_m)/(speed*15):0);
-        const score = (r: JourneyRoute) => (r.suitability === 'green' ? 0 : 10000) + r.unchecked_segments * 10
-            + r.total_min + (slot === 'night' ? r.dark_m / 10 : r.uncovered_m * climate.heat / 45) + (rainLikely?r.unsheltered_m/(speed*15):0);
-        return score(ra) - score(rb);
-    })[0] ?? null;
-    if (available.length) return { routes, recommended, reasons: [] };
+    const candidatesForRank = personalised || rainLikely || !standard.length ? available : standard;
+    const ranked = candidatesForRank.map(mode => {
+        const route = routes[mode]!;
+        const terms: Record<RecommendationFactor, number> = {
+            evidence: personalised
+                ? (route.suitability === 'green' ? 0 : 100000) + (1 - route.evidence_coverage) * 5 + route.unverified_crossings * 2
+                : (route.suitability === 'green' ? 0 : 10000) + route.unchecked_segments * 10,
+            time: route.total_min,
+            comfort: personalised ? preferenceCost(route, input.needs, slot, speed) : 0,
+            daylight: !personalised && slot !== 'night' ? route.uncovered_m * climate.heat / 45 : 0,
+            lighting: !personalised && slot === 'night' ? route.dark_m / 10 : 0,
+            rain: rainLikely ? route.unsheltered_m / (speed * 15) : 0,
+        };
+        return { mode, route, terms, score: Object.values(terms).reduce((sum, n) => sum + n, 0) };
+    }).sort((a, b) => a.score - b.score);
+    const best = ranked[0], recommended = best?.mode ?? null;
+    if (best) {
+        const sameJourney = (r: JourneyRoute) => r.entrance.id === best.route.entrance.id &&
+            r.edge_ids.join(',') === best.route.edge_ids.join(',') &&
+            r.rest_stops.map(s => s.id).join(',') === best.route.rest_stops.map(s => s.id).join(',');
+        const next = ranked.slice(1).find(other => !sameJourney(other.route));
+        let explanation: RouteRecommendation = { reason: ranked.length === 1 ? 'only' : 'same' };
+        if (next) {
+            const factors = Object.keys(best.terms) as RecommendationFactor[];
+            const greatestAdvantage = factors.sort((a,b) => (next.terms[b]-best.terms[b]) - (next.terms[a]-best.terms[a]))[0];
+            explanation = { alternative: next.mode, reason: next.score - best.score < 1e-7 ? 'tie' : greatestAdvantage };
+        }
+        return { routes, recommended, reasons: [], explanation };
+    }
     if(distanceLimited)return {routes,recommended,issue:{kind:'distance'},reasons:['No calculated route fits your '+input.max_distance_m+' m walking limit. Choose a nearer place or explicitly change the limit.']};
     if (searchLimited) return { routes, recommended, reasons: ['The route search reached its limit. Try a shorter trip budget or a closer starting point.'] };
     if (closedAtArrival) return { routes, recommended, issue: { kind: 'closed' },

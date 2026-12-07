@@ -1,0 +1,25 @@
+# Accessibility intelligence release
+
+## Audit and implementation order
+
+The starting checkout was `2a1b035`, the pending regional import branch. All 230 baseline unit tests passed before implementation. The December regional PBF import remains pending. This release uses the repository's existing source archives. No production database was migrated.
+
+| Priority | Starting capability | Implemented change | Main files |
+| --- | --- | --- | --- |
+| P0 · Repair decisions | Compare single interventions independently | Rank affordable packages by recomputing their joint network effects for each selected origin and profile. Show excluded projects, a no-spend option, maps, essential places and uncertainty. | [Optimizer](../../lib/repair-optimizer.ts), [catchments](../../lib/maintenance-impact.ts), [operator controls](../../components/operator/RepairPackages.tsx) |
+| P0 · Survey priorities | Inventory mapped targets and verification gaps | Follow modelled or unsuccessful journeys to target-specific evidence gaps in UM. Rank visits, assign a team and deadline, open the matching evidence form and export CSV or GeoJSON. | [Survey engine](../../lib/survey-priority.ts), [workspace](../../components/review/SurveyWorkspace.tsx), [assignment API](../../app/api/operator/survey-check/route.ts) |
+| P0 · Accessibility auditing | Browser image prompts and a suggested report category | Validate structured visible cues, abstain on ambiguity, flag related cases and let the author edit the suggestion. Optional staff cloud photo and voice adapters use explicit per-file consent. | [Audit rules](../../lib/accessibility-audit.ts), [photo input](../../components/resident/HazardPhotoInput.tsx), [cloud adapters](../../lib/server/audit-provider.ts), [evaluator](../../scripts/evaluate-photo-audits.mjs) |
+| P0 · Measured repairs | Check a report and mark it fixed | Require relevant adverse evidence and a fresh site reinspection after work. Record matched witnessed journeys, duplicate links and elapsed times with denominators. | [Case evidence](../../lib/server/repair-evidence.ts), [witnessed journeys](../../lib/server/journey-checks.ts), [operator dashboard](../../app/dashboard/page.tsx) |
+| Institutional operation | Shared reviewer credential | Named, revocable accounts, per-pilot ownership, role-enforced APIs, bounded intake and private staff records. Additive, re-runnable schema. | [Authorization](../../lib/server/reviewer.ts), [database](../../db/schema.sql), [provisioning CLI](../../scripts/staff-access.mjs) |
+| Resident planning | Profile-aware local router with offline packs, indoor maps and Sidequest | Compare eligible routes on the criteria used to rank them. Retain unresolved barriers when a provisional report suggests an improvement. Show the methods behind current evidence. | [Planner](../../lib/journeys.ts), [condition handling](../../lib/route-conditions.ts), [route comparison](../../components/resident/RouteComparison.tsx) |
+| Product and deployment | Single resident-led landing page, local server and static preview | Separate resident and institution entry points, interactive archived Bangsar study, private Azure configuration and a supervised campus validation kit. | [Homepage](../../app/page.tsx), [demo](../../app/demonstration/page.tsx), [archive generator](../../scripts/build-accessibility-demo.mjs), [Azure template](../../deploy/azure/container-app.json), [pilot kit](README.md) |
+
+## Running and evaluating the release
+
+Use the [local development instructions](../../README.md) to seed a fresh local PostGIS database. Updating an existing graph requires a separately reviewed migration if its source identity has changed. Use the [staff provisioning guide](institutional-access.md) to give a named test user the appropriate role and pilot. The public Pages build exercises the model and stores resident drafts locally. Shared assignments, real repair histories and institutional records require the server. See the [tests and browser procedures](benchmark.md) and the [private hosting guide](azure-and-operations.md).
+
+The [Bangsar study](presentation.md) can be repeated without an account, cloud model or personal location history. The map and named destinations come from the archived pedestrian graph. The assumed step-free alternative is unbuilt; the site and its costs need an engineering assessment. Its result is a software calculation, separate from the database of witnessed journeys.
+
+## Evidence required before an institutional pilot
+
+Secure written campus authorization, agree ownership and retention, field-check a bounded corridor, obtain actual project prices and create a consented independent image set. Conduct a matched before-and-after journey following a real repair and test accessibility with participants using their own devices and assistive technology. Cloud services require separately approved credentials and data processing terms. Pricing, customer adoption, image accuracy, realized access and competition eligibility remain open validation questions. [Pilot instruments](pilot-protocol.md) · [AI evaluation](ai-auditor.md) · [Positioning](positioning.md)

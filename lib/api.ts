@@ -59,8 +59,9 @@ export async function loadGraph(area?:PilotId){
     return world?{...graph,edges:enrichWorldEdges(graph.edges,world,graph.source.dataset_id)}:graph;
 }
 export const loadPilotContext = (area:PilotId) => request<PilotContext>('/api/pilot-context',undefined,area);
-export const loadWalkingData = async (area?:PilotId) => {
-    const data = await request<WalkingData>('/api/walking-data',undefined,area);
+export const loadWalkingData = async (area?:PilotId, key?:string) => {
+    const privateEvidence=key && !IS_PAGES_PREVIEW;
+    const data = await request<WalkingData>(privateEvidence?'/api/walking-data?review=1':'/api/walking-data',privateEvidence?{headers:reviewerHeaders(key)}:undefined,area);
     // The source is fixed, but the planning clock follows the visit.
     return IS_PAGES_PREVIEW ? { ...data, as_of: new Date().toISOString() } : data;
 };
@@ -78,6 +79,8 @@ export const submitReport = (report: ReportInput) => request<{ hazard: HazardRep
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report),
 });
 const reviewerHeaders = (key: string) => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${key}` });
+export const requestSurveyCheck = (area:PilotId, key:string, input:ReportInput & { dataset:string }) =>
+    request<{report:MaintenanceDefect}>('/api/operator/survey-check',{method:'POST',headers:reviewerHeaders(key),body:JSON.stringify(input)},area);
 export const markReportFixed = (id: string, area: PilotId, key: string) => request<{ report: MaintenanceDefect }>(
     `/api/reports/${encodeURIComponent(id)}/fix`, { method: 'POST', headers: reviewerHeaders(key) }, area);
 export const checkReport = (id: string, area: PilotId, key: string, input: { team: string; note: string; dismiss?: boolean; shade_result?: ShadeResult }) =>
@@ -152,4 +155,17 @@ export async function downloadOperatorData(area: PilotId, key: string, dataset: 
     link.download = `townshipgo-${area}-${dataset}.${format}`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface CaseEvidence {
+    target:{type:import('./walking').VerificationTarget;id:string};
+    observations:Pick<import('./walking').VerificationRecord,'id'|'attributes'|'reviewer'|'observed_at'|'valid_until'|'method'|'status'|'source_ref'>[];
+    checks:import('./repair-evidence').JourneyCheck[];
+}
+export function readCaseEvidence(id:string,area:PilotId,key:string){
+    return request<CaseEvidence>(`/api/reports/${encodeURIComponent(id)}/journey-checks`,{headers:reviewerHeaders(key)},area);
+}
+export function updateRepairCase(id:string,area:PilotId,key:string,action:'duplicate'|'reinspect'|'journey-checks',body?:unknown){
+    return request<{report?:MaintenanceDefect;saved?:boolean}>(`/api/reports/${encodeURIComponent(id)}/${action}`,
+        {method:'POST',headers:reviewerHeaders(key),...(body?{body:JSON.stringify(body)}:{})},area);
 }

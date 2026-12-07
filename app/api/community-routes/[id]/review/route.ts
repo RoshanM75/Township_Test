@@ -5,8 +5,8 @@ import { communityId, reviewCommunityRoute } from '@/lib/server/community-routes
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        requireReviewer(request);
-        const route = await reviewCommunityRoute(requestArea(request), communityId((await params).id), await readJson(request));
+        const actor = await requireReviewer(request,'verify');
+        const route = await reviewCommunityRoute(requestArea(request), communityId((await params).id), await readJson(request), actor.display_name);
         return json({ route });
     } catch (error) { return apiError(error); }
 }

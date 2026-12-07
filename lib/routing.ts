@@ -27,6 +27,7 @@ export interface PathEdge {
     mapped_crossing_endpoints?:MappedCrossingEndpoints;
     shared_shade?: boolean;
     path_opening_hours?: string;
+    path_open?: boolean;
     tactile_continuous?: boolean;
     deck_height_m?:number;
     level_connection_checked?:boolean;

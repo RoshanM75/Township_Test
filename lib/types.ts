@@ -28,6 +28,13 @@ export interface MaintenanceDefect extends ReportMarker {
     shade_change?: ShadeChange | null;
     map_updated_at?: string | null;
     requested_field?:string|null;
+    work_completed_at?: string | null;
+    before_observation_id?: string | null;
+    after_observation_id?: string | null;
+    duplicate_of?: string | null;
+    reviewed_by?: string | null;
+    work_completed_by?: string | null;
+    rechecked_by?: string | null;
     fixed_at?: string | null;
     dismissed_at?: string | null;
     responsible_team?: string | null;

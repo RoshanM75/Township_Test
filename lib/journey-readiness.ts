@@ -22,6 +22,7 @@ export function reportsOnJourney(route: JourneyRoute, reports: MaintenanceDefect
 export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: WalkingNeeds, edges: PathEdge[], data: WalkingData, hazards: HazardReport[], reports: MaintenanceDefect[], at = route.arrival_at) {
     const path = new Map(edges.map(edge => [edge.id, edge])), indexed = indexHazards(hazards);
     const checks = counts(), barriers: RouteBarrier[] = [];
+    const currentSources = { site_visit: 0, photo_review: 0, operator_record: 0, osm_import: 0 };
     const latestDates: string[] = [], expiryDates: string[] = [];
     const stepStates: ConditionState[] = [];
     const input = { profile, needs, departure_at: route.departure_at };
@@ -32,7 +33,10 @@ export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: W
         checks[state]++;
         if (evidence) {
             latestDates.push(evidence.observed_at);
-            if (state === 'checked' && evidence.valid_until) expiryDates.push(evidence.valid_until);
+            if (state === 'checked') {
+                currentSources[evidence.method]++;
+                if (evidence.valid_until) expiryDates.push(evidence.valid_until);
+            }
         }
         return state;
     };
@@ -91,10 +95,10 @@ export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: W
     // Never certify step-free end-to-end when the path start is an approximate connection.
     const approximateStart = route.steps?.[0]?.kind === 'connection';
     return {
-        checks, pendingFields, barriers: barriers.slice(0, 8), activeReports: reportsHere,
+        checks, currentSources, pendingFields, barriers: barriers.slice(0, 8), activeReports: reportsHere,
         stepFree: knownSteps ? 'barriers' as const : stepStates.length > 0 && stepStates.every(s => s === 'checked') && !approximateStart && !route.community_id
             ? 'checked' as const : 'needs-checking' as const,
-        hours, lift: { state: conditionState(lift, liftMapped), value: lift?.value ?? liftMapped },
+        hours, lift: { state: conditionState(lift, liftMapped), value: liftMapped },
         lastObservation: latestDates.sort().at(-1) ?? null,
         nextReview: expiryDates.sort()[0] ?? null,
         mappedCoverPercent: route.length_m > 0 ? Math.round(Math.max(0, Math.min(1, 1 - route.unsheltered_m / route.length_m)) * 100) : 0,

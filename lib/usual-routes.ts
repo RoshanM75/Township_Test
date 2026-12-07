@@ -64,11 +64,11 @@ export function inspectRoutine(pack: WalkPack, feed: RoutineFeed | undefined, no
         if(route.start_asset_id && !currentAssets.has(route.start_asset_id))
             add('start','Starting access point changed','Choose a current mapped starting point.','attention');
         for (const report of reportsOnJourney(route,feed.reports)) {
-            if (report.dismissed_at || report.kind==='check_requested') continue;
+            if (report.dismissed_at || report.duplicate_of || report.kind==='check_requested') continue;
             const fixed = report.status==='fixed';
             const date = fixed ? report.fixed_at : report.checked_at ?? report.created_at;
             if (fixed && (!date || date < pack.saved_at)) continue;
-            add(`report:${report.id}`, fixed ? 'Repair recorded' : report.checked_at ? 'Checked condition change' : report.created_at && report.created_at<pack.saved_at?'Unresolved community report':'New community report',
+            add(`report:${report.id}`, fixed ? (report.kind==='shade_correction'||report.kind==='details_outdated'?'Map information reviewed':'Repair recorded') : report.checked_at ? 'Checked condition change' : report.created_at && report.created_at<pack.saved_at?'Unresolved community report':'New community report',
                 `${report.location_name ?? 'Saved route'} · ${String(report.kind ?? report.category).replaceAll('_',' ')}`,
                 fixed ? 'update' : 'attention');
         }

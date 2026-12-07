@@ -12,7 +12,7 @@ const CHECK_FIELDS = ['area_id','dataset_id','target_type','target_id','kind','n
 
 export async function GET(request: Request) {
     try {
-        requireReviewer(request);
+        await requireReviewer(request, 'read');
         const area = requestArea(request);
         const search = new URL(request.url).searchParams;
         const dataset = search.get('dataset') ?? 'cases', format = search.get('format') ?? 'csv';

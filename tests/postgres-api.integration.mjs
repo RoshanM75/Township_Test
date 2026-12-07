@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { makeStaffSecret, staffHash } from '../lib/server/staff-policy.ts';
 import net from 'node:net';
 import pg from 'pg';
 import dotenv from 'dotenv';
@@ -29,7 +30,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
     const databaseName = `township_test_${process.pid}_${Date.now()}`;
     const connection = new URL(process.env.DATABASE_URL || LOCAL_DATABASE_URL);
     connection.pathname = `/${databaseName}`;
-    const reviewKey = randomUUID();
+    const reviewKey = makeStaffSecret(), surveyKey = makeStaffSecret(), otherKey=makeStaffSecret();
     let fixture;
     let app;
     let dropped = false;
@@ -46,9 +47,17 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             (id, from_node, to_node, osm_way_id, name, source_highway, pedestrian_access, geometry, length_m, kind)
             VALUES (11, 1, 2, 101, 'Test footpath', 'footway', TRUE, '[[101.6580,3.1223],[101.6600,3.1200]]', 350, 'footway'),
                    (12, 2, 3, 102, 'Test crossing', 'footway', TRUE, '[[101.6600,3.1200],[101.6613,3.1143]]', 650, 'crossing')`);
+        await fixture.query("INSERT INTO staff_institutions(id) VALUES('fixture-operator'),('fixture-campus')");
+        await fixture.query("INSERT INTO staff_areas(area_id,institution_id) VALUES ('pasar-seni','fixture-operator'),('elmina','fixture-operator'),('kuala-lumpur','fixture-operator'),('um-campus','fixture-campus')");
+        for(const [org,name,role,token] of [
+            ['fixture-operator','Integration audit team','admin',reviewKey],
+            ['fixture-operator','Survey alias','surveyor',surveyKey],
+            ['fixture-campus','Campus admin','admin',otherKey],
+        ]) await fixture.query("INSERT INTO staff_accounts(institution_id,display_name,role,token_hash,valid_until) VALUES($1,$2,$3,$4,now()+interval '1 hour')",
+            [org,name,role,staffHash(token)]);
         const port = await availablePort();
         app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
-            env: { ...process.env, DATABASE_URL: connection.href, TOWNSHIP_REVIEW_KEY: reviewKey }, stdio: ['ignore', 'pipe', 'pipe'],
+            env: { ...process.env, DATABASE_URL: connection.href }, stdio: ['ignore', 'pipe', 'pipe'],
         });
         await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error(`App did not start: ${logs}`)), 15000);
@@ -69,12 +78,62 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
         const check = (id, area = 'elmina', dismiss = false) => review(`/api/reports/${id}/check?area=${area}`,
             { team: 'Pilot review team', note: 'Inspected in the integration scenario', dismiss });
         const fix = (id, area = 'elmina') => review(`/api/reports/${id}/fix?area=${area}`);
+        const reinspect=(id,area='elmina')=>review(`/api/reports/${id}/reinspect?area=${area}`);
+        async function site(id,attributes,area='elmina',overrides={}) {
+            const row=(await fixture.query('SELECT r.edge_id::text AS target_id,e.is_crossing FROM defect_reports r JOIN path_edges e ON e.id=r.edge_id WHERE r.id=$1',[id])).rows[0];
+            const result=await review('/api/verifications',{area_id:area,target_type:row.is_crossing?'crossing':'path',target_id:row.target_id,
+                observed_at:new Date().toISOString(),valid_until:new Date(Date.now()+86400000).toISOString(),method:'site_visit',status:'verified',
+                source_ref:'Synthetic repair site form',attributes,...overrides});
+            assert.equal(result.status,201,JSON.stringify(result.body));return result.body;
+        }
         const position = { lat: 3.1223, lng: 101.6580, edge_id: 11 };
         const counts = async () => (await fixture.query(`SELECT (SELECT count(*)::int FROM hazard_reports) AS hazards,
             (SELECT count(*)::int FROM defect_reports) AS reports`)).rows[0];
         let reportId;
         let hazardId;
 
+        await t.test('individual roles, institution borders, authoritative authorship and revocable browser sessions',async()=>{
+            const call=(url,token,method='GET',body)=>request(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+            assert.equal((await call('/api/operator/activity?area=elmina',otherKey)).status,403);
+            assert.equal((await call('/api/staff/activity?area=um-campus',reviewKey)).status,403);
+            assert.equal((await call('/api/staff/activity',surveyKey)).status,403);
+            const observation={target_type:'path',target_id:'11',area_id:'elmina',status:'verified',method:'site_visit',reviewer:'Spoofed alias',observed_at:new Date().toISOString(),valid_until:new Date(Date.now()+86400000).toISOString(),source_ref:'Private worksheet',notes:'Private field notes',attributes:{path_open:true}};
+            assert.equal((await call('/api/verifications',surveyKey,'POST',observation)).status,403);
+            assert.equal((await call('/api/verifications',otherKey,'POST',{...observation,area_id:'um-campus'})).status,404);
+            const saved=await call('/api/verifications',surveyKey,'POST',{...observation,status:'reported'});
+            assert.equal(saved.status,201);
+            const privateData=await call('/api/walking-data?review=1',surveyKey);
+            assert.equal(privateData.body.verifications[0].reviewer,'Survey alias');
+            assert.equal(privateData.body.verifications[0].notes,observation.notes);
+            const publicData=await request('/api/walking-data');
+            assert.equal(publicData.body.verifications[0].notes,'');
+            assert.equal(publicData.body.verifications[0].source_ref,'');
+            assert.notEqual(publicData.body.verifications[0].reviewer,'Survey alias');
+            await fixture.query('DELETE FROM verification_records WHERE id=$1',[saved.body.id]);
+            const url='http://127.0.0.1:'+port+'/api/staff/session?area=um-campus';
+            const login=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+otherKey}});
+            assert.equal(login.status,200);
+            const setCookie=login.headers.get('set-cookie');
+            assert.match(setCookie,/HttpOnly/);assert.match(setCookie,/SameSite=Strict/);
+            const cookie={cookie:setCookie.split(';')[0]};
+            assert.equal((await fetch(url,{headers:cookie})).status,200);
+            assert.equal((await fetch(url.replace('um-campus','elmina'),{headers:cookie})).status,403);
+            assert.equal((await fetch(url,{method:'DELETE',headers:{...cookie,Origin:'https://elsewhere.invalid'}})).status,403);
+            assert.equal((await fetch(url,{method:'DELETE',headers:cookie})).status,200);
+            assert.equal((await fetch(url,{headers:cookie})).status,401);
+            const second=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+otherKey}});
+            await fixture.query("UPDATE staff_accounts SET revoked_at=now() WHERE institution_id='fixture-campus'");
+            assert.equal((await fetch(url,{headers:{cookie:second.headers.get('set-cookie').split(';')[0]}})).status,401);
+            assert.equal((await call('/api/staff/session?area=um-campus',otherKey)).status,401);
+            await fixture.query("UPDATE staff_accounts SET valid_until=now()-interval '1 second' WHERE token_hash=$1",[staffHash(surveyKey)]);
+            assert.equal((await call('/api/walking-data?review=1',surveyKey)).status,401);
+            await fixture.query("INSERT INTO intake_quota(bucket,subject,window_start,attempts) VALUES('community-reports','all',floor(extract(epoch from now())/900),480) ON CONFLICT(bucket,subject) DO UPDATE SET window_start=EXCLUDED.window_start,attempts=EXCLUDED.attempts");
+            assert.equal((await post({lat:3.1223,lng:101.658,kind:'blocked'})).status,429);
+            await fixture.query("DELETE FROM intake_quota WHERE bucket='community-reports'");
+
+            const log=await call('/api/staff/activity',reviewKey);
+            assert.equal(log.status,200);assert.ok(log.body.entries.some(e=>e.display_name==='Survey alias' && e.permission==='survey'));
+        });
         await t.test('health and graph use PostGIS and expose pedestrian geometry', async () => {
             const health = await request('/api/health');
             assert.equal(health.status, 200); assert.equal(health.body.database, 'ok');
@@ -89,7 +148,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.deepEqual((await request('/api/reports')).body.reports, []);
             assert.deepEqual((await request('/api/hazards')).body.hazards, []);
         });
-        await t.test('a report creates linked records and derives category, severity and price on the server', async () => {
+        await t.test('a report creates linked records and derives category and severity while leaving cost unknown', async () => {
             const description = "Cracked kerb '; DROP TABLE path_nodes; --";
             const result = await post({ ...position, kind: 'no_ramp', description, severity: 'comfort', estimated_cost_rm: 1 });
             assert.equal(result.status, 201);
@@ -97,7 +156,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal(String(result.body.report.hazard_report_id), String(hazardId));
             assert.equal(result.body.report.category, 'Universal Design');
             assert.equal(result.body.report.severity, 'blocker');
-            assert.equal(result.body.report.estimated_cost_rm, 3500);
+            assert.equal(result.body.report.estimated_cost_rm, null);
             assert.equal(result.body.report.description, description);
             assert.deepEqual(await counts(), { hazards: 1, reports: 1 });
             assert.equal((await request('/api/reports')).body.reports.length, 1);
@@ -119,8 +178,9 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal((await post({ ...position, edge_id: 99999, kind: 'blocked' })).status, 422);
             const snapped = await post({ lat: position.lat, lng: position.lng, kind: 'light_out' });
             assert.equal(snapped.status, 201); assert.equal(snapped.body.report.edge_id, 11);
-            await check(snapped.body.report.id);
-            await fix(snapped.body.report.id);
+            const id=snapped.body.report.id;
+            await site(id,{light_working:false}); assert.equal((await check(id)).status,200); await fix(id);
+            await site(id,{light_working:true}); assert.equal((await reinspect(id)).status,200);
         });
         await t.test('a failed defect insert rolls back the hazard insert', async () => {
             const before = await counts();
@@ -136,13 +196,28 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal((await fix('999999')).status, 404);
             assert.equal((await request(`/api/reports/${reportId}/fix`, { method: 'POST' })).status, 401);
             assert.equal((await fix(reportId)).status, 409);
+            assert.equal((await check(reportId)).status,409);
+            await site(reportId,{has_kerb_ramp:false});
             const checked = await check(reportId);
             assert.equal(checked.status, 200);
             assert.ok(checked.body.report.checked_at);
             assert.equal(checked.body.report.responsible_team, 'Pilot review team');
             assert.equal((await check(reportId)).body.report.checked_at, checked.body.report.checked_at);
             assert.equal((await request('/api/hazards')).body.hazards[0].status, 'verified');
-            const result = await fix(reportId);
+            const pending=await fix(reportId);
+            assert.ok(pending.body.report.work_completed_at);
+            assert.equal(pending.body.report.fixed_at,null);
+            assert.equal((await fix(reportId)).body.report.work_completed_at,pending.body.report.work_completed_at);
+            assert.equal((await reinspect(reportId)).status,409);
+            await site(reportId,{path_open:true});
+            assert.equal((await reinspect(reportId)).status,409,'unrelated field');
+            for(const override of [{method:'photo_review'},{status:'reported'}]){
+                await site(reportId,{has_kerb_ramp:true},'elmina',override);
+                assert.equal((await reinspect(reportId)).status,409);
+            }
+            assert.equal((await request('/api/hazards')).body.hazards[0].status,'verified');
+            await site(reportId,{has_kerb_ramp:true});
+            const result = await reinspect(reportId);
             assert.equal(result.status, 200); assert.equal(result.body.report.status, 'fixed');
             assert.ok(result.body.report.fixed_at);
             assert.equal((await fix(reportId)).body.report.fixed_at, result.body.report.fixed_at);
@@ -155,11 +230,11 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
         await t.test('fixing one report preserves another open report on the same edge', async () => {
             const a = await post({ ...position, kind: 'broken_surface' });
             const b = await post({ ...position, kind: 'broken_surface' });
-            await check(a.body.report.id);
-            await fix(a.body.report.id);
+            await site(a.body.report.id,{surface_rating:3});await check(a.body.report.id);
+            await fix(a.body.report.id);await site(a.body.report.id,{surface_rating:1});assert.equal((await reinspect(a.body.report.id)).status,200);
             assert.equal((await request('/api/hazards')).body.hazards[0].id, b.body.hazard.id);
-            await check(b.body.report.id);
-            await fix(b.body.report.id);
+            await site(b.body.report.id,{surface_rating:3});await check(b.body.report.id);
+            await fix(b.body.report.id);await site(b.body.report.id,{surface_rating:1});assert.equal((await reinspect(b.body.report.id)).status,200);
         });
         await t.test('concurrent submissions retain one hazard per report', async () => {
             const results = await Promise.all(Array.from({ length: 4 }, () => post({ ...position, kind: 'no_shade' })));
@@ -169,6 +244,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal((await request('/api/reports')).body.reports.length, 4);
         });
         await t.test('places, usable entrance anchors and facilities are stored without claiming verification', async () => {
+            const prior=(await request('/api/walking-data')).body.verifications;
             const assetPost = body => review('/api/assets', body);
             assert.equal((await request('/api/assets', { method: 'POST', body: '{}' })).status, 401);
             const destination = await assetPost({ kind: 'destination', category: 'healthcare', name: 'Test clinic', lat: 3.12115, lng: 101.659 });
@@ -178,7 +254,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             const seat = await assetPost({ kind: 'rest', category: 'other', name: 'Test bench', lat: 3.1223, lng: 101.658 });
             assert.equal(seat.status, 201);
             const result = await request('/api/walking-data');
-            assert.equal(result.status, 200); assert.equal(result.body.assets.length, 3); assert.deepEqual(result.body.verifications, []);
+            assert.equal(result.status, 200); assert.equal(result.body.assets.length, 3); assert.deepEqual(result.body.verifications, prior);
             const access = result.body.assets.find(a => a.id === entrance.body.id);
             assert.equal(access.parent_id, destination.body.id); assert.equal(access.edge_id, 11);
             assert.ok(access.edge_fraction > .4 && access.edge_fraction < .6); assert.ok(access.connection_distance_m < .1);
@@ -194,13 +270,18 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
                 observed_at: observed, valid_until: until, source_ref: 'Test field sheet', attributes: { path_open: true, has_steps: false, slope_pct: 2, surface_rating: 1 } };
             assert.equal((await save(observation)).status, 201);
             assert.equal((await save({ ...observation, status: 'reported', attributes: { path_open: false }, observed_at: new Date().toISOString() })).status, 201);
-            const data = (await request('/api/walking-data')).body;
+            const data = (await review('/api/walking-data?review=1',undefined,'GET')).body;
+            data.verifications=data.verifications.filter(row=>row.source_ref==='Test field sheet');
             assert.equal(data.verifications.length, 2); assert.equal(data.verifications[0].attributes.path_open, false);
             assert.equal(data.verifications[1].reviewer, 'Integration audit team'); assert.equal(data.verifications[1].valid_until, until);
             assert.equal((await save({ ...observation, method: 'osm_import' })).status, 400);
             assert.equal((await save({ ...observation, valid_until: null })).status, 400);
             assert.equal((await save({ ...observation, observed_at: new Date(Date.now() + 86400000).toISOString() })).status, 400);
             assert.equal((await save({ ...observation, target_id: '999999' })).status, 404);
+            assert.equal((await save({...observation,method:'operator_record',source_ref:''})).status,400);
+            for(const attributes of [{slope_pct:2},{clear_width_m:1.25},{path_open:true}]){
+                assert.equal((await save({...observation,method:'photo_review',attributes})).status,400);
+            }
             assert.equal((await save({ ...observation, attributes: { slope_pct: 101 } })).status, 400);
             assert.equal((await save({ ...observation, attributes: { clear_width_m: 1.25 } })).status, 201);
             assert.equal((await save({ ...observation, attributes: { clear_width_m: 0 } })).status, 400);
@@ -256,8 +337,10 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.ok(!(await request('/api/reports?area=elmina')).body.reports.some(r=>r.id===report.body.report.id));
             assert.equal((await post({...point,area_id:'elmina'})).status,422);
             assert.equal((await fix(report.body.report.id, 'elmina')).status, 404);
+            await site(report.body.report.id,{path_open:false},'pasar-seni');
             assert.equal((await check(report.body.report.id, 'pasar-seni')).status, 200);
             assert.equal((await fix(report.body.report.id, 'pasar-seni')).status, 200);
+            await site(report.body.report.id,{path_open:true},'pasar-seni');assert.equal((await reinspect(report.body.report.id,'pasar-seni')).status,200);
             const save=body=>request('/api/condition-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
             const update={kind:'blocked',target_type:'path',target_id:String(main.edges[0].id),observed_at:new Date().toISOString(),area_id:'elmina'};
             assert.equal((await save(update)).status,404);
@@ -450,6 +533,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal(shared.responsible_team, body.team);
             assert.equal(shared.work_order_ref, undefined);
             assert.equal(shared.due_on, undefined);
+            await site(initial.id,{path_open:false},area);
             assert.equal((await check(initial.id, area)).body.report.responsible_team, body.team);
 
             const second = await post(payload);
@@ -473,6 +557,27 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal(geo.body.features.find(feature => feature.properties.target_id === String(edge.id)).geometry.type, 'LineString');
             assert.equal((await review(targetsPath, { ...ownership, team: null }, 'PUT')).body.responsibility, null);
             assert.equal((await review(assignment, undefined, 'GET')).body.history.length, 2);
+            const merge=()=>review(`/api/reports/${second.body.report.id}/duplicate?area=${area}`,{original_id:initial.id});
+            assert.equal((await merge()).body.report.duplicate_of,initial.id);assert.equal((await merge()).status,200);
+            const cases=(await review(`/api/reports?area=${area}&operator=1`,undefined,'GET')).body.reports;
+            assert.ok(cases.some(r=>r.id===initial.id));assert.ok(!cases.some(r=>r.id===second.body.report.id));
+            const places=(await request(`/api/walking-data?area=${area}`)).body.assets.slice(0,2);
+            const endpoint=`/api/reports/${initial.id}/journey-checks?area=${area}`;
+            const journey={origin_id:places[0].id,destination_id:places[1].id,profile:'wheelchair',budget_min:10,phase:'before',
+                observed_at:new Date().toISOString(),outcome:'blocked',source_ref:'Synthetic authorised walk fixture'};
+            assert.equal((await review(endpoint,journey)).status,201);
+            assert.equal((await review(endpoint,journey)).status,201);
+            assert.equal((await review(endpoint,{...journey,outcome:'reached'})).status,409);
+            assert.equal((await review(endpoint,{...journey,phase:'after'})).status,409);
+            assert.equal((await fix(initial.id,area)).status,200);await site(initial.id,{path_open:true},area);assert.equal((await reinspect(initial.id,area)).status,200);
+            const after={...journey,phase:'after',observed_at:new Date().toISOString(),outcome:'reached'};
+            assert.equal((await review(endpoint,{...after,budget_min:15})).status,409);
+            assert.equal((await review(endpoint,after)).status,201);
+            const historyEvidence=(await review(endpoint,undefined,'GET')).body;
+            assert.equal(historyEvidence.checks.length,2);assert.equal(historyEvidence.observations.length,2);
+            const outcome=(await review(`/api/operator/activity?area=${area}&days=7`,undefined,'GET')).body.field_outcomes;
+            assert.equal(outcome.newly_reached,1);assert.equal(outcome.distinct_gains,1);assert.equal(outcome.paired_journeys,1);
+            assert.ok(outcome.field_to_work_hours>=0);
         });
         await t.test('checking a shade correction updates the path and records the report timeline atomically', async () => {
             const observed = new Date(Date.now() - 60000).toISOString();
@@ -492,7 +597,7 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal(updated.status, 200);
             assert.ok(updated.body.report.checked_at && updated.body.report.map_updated_at);
             assert.equal((await inspect()).status, 200);
-            const data = await request('/api/walking-data');
+            const data = await review('/api/walking-data?review=1',undefined,'GET');
             const records = data.body.verifications.filter(record => record.source_ref === `report:${id}`);
             assert.equal(records.length, 1);
             assert.equal(records[0].target_id, String(position.edge_id));
@@ -519,6 +624,38 @@ test('Next.js APIs with real PostgreSQL/PostGIS', { timeout: 60000 }, async (t) 
             assert.equal((await fix(id)).status,200);
             assert.ok((await request('/api/reports?status=all')).body.reports.find(r=>r.id===id).fixed_at);
             assert.ok(!(await request('/api/hazards')).body.hazards.some(h=>h.id===created.body.hazard.id));
+        });
+        await t.test('a campus survey assignment is scoped to a current release and reused across concurrent operators',async()=>{
+            const token=makeStaffSecret(),secondOperator=makeStaffSecret();
+            for(const [name,secret] of [['Survey scheduler',token],['Field coordinator',secondOperator]])
+                await fixture.query("INSERT INTO staff_accounts(institution_id,display_name,role,token_hash,valid_until) VALUES('fixture-campus',$1,'maintenance',$2,now()+interval '1 hour')",[name,staffHash(secret)]);
+            await fixture.query("INSERT INTO app_metadata(key,value) VALUES('pilot:um-campus:revision','survey-fixture-v1')");
+            await fixture.query("INSERT INTO path_nodes(id,lat,lng,area_id) VALUES(93001,3.12,101.65,'um-campus'),(93002,3.121,101.65,'um-campus')");
+            await fixture.query(`INSERT INTO path_edges(id,from_node,to_node,area_id,source_highway,pedestrian_access,geometry,length_m,kind)
+                VALUES(93003,93001,93002,'um-campus','footway',true,'[[101.65,3.12],[101.65,3.121]]',110,'footway')`);
+            const body={area_id:'um-campus',dataset:'survey-fixture-v1',kind:'check_requested',requested_field:'clear_width_m',edge_id:93003,lat:3.12,lng:101.65};
+            const schedule=(key=token,overrides={})=>request('/api/operator/survey-check?area=um-campus',{method:'POST',
+                headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({...body,...overrides})});
+            assert.equal((await schedule(reviewKey)).status,403);
+            assert.equal((await schedule(token,{dataset:'wrong'})).status,409);
+            const [first,second]=await Promise.all([schedule(),schedule(secondOperator)]);
+            assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(second.status,200);
+            assert.equal(first.body.report.id,second.body.report.id);
+            assert.equal(first.body.report.assignment_version,0);
+            const assignmentPath='/api/reports/'+first.body.report.id+'/assignment?area=um-campus';
+            const assigned=await request(assignmentPath,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+                body:JSON.stringify({team:'Synthetic campus access team',due_on:'2027-01-15',work_order_ref:'Survey test',version:0})});
+            assert.equal(assigned.status,200);
+            const reopened=await schedule(secondOperator);
+            assert.equal(reopened.body.report.responsible_team,'Synthetic campus access team');
+            assert.equal(reopened.body.report.due_on,'2027-01-15');
+            const history=await request(assignmentPath,{headers:{Authorization:'Bearer '+secondOperator}});
+            assert.equal(history.body.history[0].version,1);
+            const count=await fixture.query("SELECT count(*)::int AS count FROM hazard_reports WHERE area_id='um-campus' AND edge_id=93003");
+            assert.equal(count.rows[0].count,1);
+            await fixture.query(`INSERT INTO verification_records(area_id,target_type,target_id,status,method,reviewer,attributes,observed_at,valid_until)
+                VALUES('um-campus','path',93003,'verified','site_visit','Synthetic survey','{"clear_width_m":1.5}',now(),now()+interval '1 day')`);
+            assert.equal((await schedule()).status,409);
         });
         await t.test('database outages return 503 without exposing connection details', async () => {
             await fixture.end(); fixture = undefined;
