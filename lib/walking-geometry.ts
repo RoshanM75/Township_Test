@@ -10,7 +10,13 @@ function lengths(line: LngLat[]) {
     return values;
 }
 export function pointAt(line: LngLat[], fraction: number): LngLat {
-    const values = lengths(line), target = values.at(-1)! * Math.max(0, Math.min(1, fraction));
+    return interpolate(line, lengths(line), fraction);
+}
+
+// Fractions are measured along the source geometry in coordinate units. Keep
+// this convention when splitting edges so stored entrance anchors keep lining up.
+function interpolate(line: LngLat[], values: number[], fraction: number): LngLat {
+    const target = values.at(-1)! * Math.max(0, Math.min(1, fraction));
     for (let i = 1; i < line.length; i++) if (values[i] >= target) {
         const t = (target - values[i - 1]) / (values[i] - values[i - 1] || 1);
         return [line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])];
@@ -19,7 +25,7 @@ export function pointAt(line: LngLat[], fraction: number): LngLat {
 }
 export function sliceLine(line: LngLat[], start: number, end: number): LngLat[] {
     const values = lengths(line), total = values.at(-1)! || 1;
-    return [pointAt(line, start), ...line.filter((_, i) => values[i] / total > start && values[i] / total < end), pointAt(line, end)];
+    return [interpolate(line, values, start), ...line.filter((_, i) => values[i] / total > start && values[i] / total < end), interpolate(line, values, end)];
 }
 export function projectPoint(line: LngLat[], point: LngLat) {
     const values = lengths(line), total = values.at(-1)! || 1;

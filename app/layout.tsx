@@ -4,8 +4,8 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TownshipGo — pedestrian walking planner",
-  description: "Pedestrian routes and shared footpath reports for the township.",
+  title: "TownshipGo · Accessible neighbourhoods",
+  description: "Plan a walk around your access needs. Compare repairs, prioritize field surveys and track verified changes to your neighbourhood.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

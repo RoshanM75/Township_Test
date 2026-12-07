@@ -2,7 +2,7 @@
 
 The **Map** screen has a compact route summary with **Start walk**. Use **Compare routes** to see travel time, mapped roof cover and access checks. Tap **Minimise** to make more room for the map. **Nearby** finds mapped toilets, seats and clinics. **Aa** sets the app language, text size, contrast and motion preference. When a walk starts, the **Walk** section shows the route cue and pause or resume action above its expandable controls.
 
-**Reports** shows your submissions on this browser. In the server version, report history displays the dates for Reported, Checked and Fixed when those stages occur. Report photos are optional and kept on the device. After finishing a walk, **Share a local shortcut** opens a draft for editing and review. A recorded trace can be trimmed before submission. GitHub Pages saves reports and shortcut drafts on the device.
+**Reports** shows your submissions on this browser. In the server version, report history displays the dates for Reported, Checked and Fixed when those stages occur. Photos are optional. Residents choose whether to keep a copy on this device. Authorized staff can explicitly send a processed image for a configured Microsoft Foundry assessment. [Photo handling and consent](imagine-cup/ai-auditor.md) After finishing a walk, **Share a local shortcut** opens a draft for editing and review. A recorded trace can be trimmed before submission. GitHub Pages saves reports and shortcut drafts on the device.
 
 ## Walking profile and personalisation
 

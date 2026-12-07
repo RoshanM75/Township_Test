@@ -7,7 +7,7 @@ const PATH_FIELDS: ObservationField[] = [
     { key: 'slope_pct', label: 'Measured slope (%)', kind: 'number', min: 0, max: 100 },
     { key: 'clear_width_m', label: 'Narrowest clear path width (metres)', kind: 'number', min: .1, max: 30 },
     { key: 'crossing_type', label: 'Crossing type', kind: 'choice', options: ['signalised', 'zebra', 'uncontrolled'], crossingOnly: true },
-    { key: 'has_kerb_ramp', label: 'Kerb ramps are present', kind: 'boolean', crossingOnly: true },
+    { key: 'has_kerb_ramp', label: 'Kerb ramp is present at the reported kerb', kind: 'boolean' },
     { key: 'has_tactile', label: 'Tactile paving is present', kind: 'boolean' },
     { key: 'tactile_continuous', label: 'Tactile guidance is continuous and usable for this entire segment', kind: 'boolean' },
     { key: 'level_connection_checked', label: 'Physical connection between mapped levels has been checked', kind: 'boolean' },
@@ -27,9 +27,14 @@ const PATH_FIELDS: ObservationField[] = [
     { key: 'shade_morning', label: 'Morning shade (%)', kind: 'number', min: 0, max: 100, percent: true },
     { key: 'shade_midday', label: 'Midday shade (%)', kind: 'number', min: 0, max: 100, percent: true },
     { key: 'shade_afternoon', label: 'Afternoon shade (%)', kind: 'number', min: 0, max: 100, percent: true },
+    { key: 'light_working', label: 'Reported light is working at this target', kind: 'boolean' },
+    { key: 'shade_observed', label: 'Target in shade at observation time (0 direct sun, 1 shade)', kind: 'number', min: 0, max: 1 },
     { key: 'lit_ratio', label: 'Lit portion (%)', kind: 'number', min: 0, max: 100, percent: true },
 ];
 const ASSET_FIELDS: ObservationField[] = [
+    { key: 'light_working', label: 'Reported light is working at this target', kind: 'boolean' },
+    { key: 'shade_observed', label: 'Target in shade at observation time (0 direct sun, 1 shade)', kind: 'number', min: 0, max: 1 },
+    { key: 'surface_rating', label: 'Approach surface (1 smooth, 2 uneven, 3 broken)', kind: 'number', min: 1, max: 3 },
     { key: 'tactile_continuous', label: 'Continuous tactile guidance to and through this access point is checked', kind: 'boolean' },
     { key: 'available', label: 'Access point or facility is available', kind: 'boolean' },
     { key: 'path_connection', label: 'Physical connection to the mapped footpath checked', kind: 'boolean' },
@@ -52,4 +57,24 @@ export function observationFields(target: VerificationTarget) {
     return target === 'entrance' ? [...ASSET_FIELDS, {
         key: 'lift_available', label: 'Lift required for step-free access is working', kind: 'boolean',
     } satisfies ObservationField] : ASSET_FIELDS;
+}
+
+const measuredFields = new Set([
+    'slope_pct','crossfall_pct','clear_width_m','deck_height_m','roof_height_m','roof_width_m',
+    'kerb_height_m','crossing_width_m','ped_green_s','connection_length_m','lit_ratio',
+    'shade_morning','shade_midday','shade_afternoon',
+]);
+const operationalFields = new Set([
+    'available','path_open','path_connection','step_free','lift_available','audible_signal','light_working',
+    'tactile_continuous','level_connection_checked','accessible_toilet','water_available',
+]);
+
+/** A single ordinary photo can document visible facts. Dimensions and operation need other evidence. */
+export function photoEvidenceProblem(method:string,status:string,fields:string[]) {
+    if(method!=='photo_review')return null;
+    const measured=fields.find(field=>measuredFields.has(field));
+    if(measured)return `Record ${measured.replaceAll('_',' ')} from a site measurement or a documented operator record.`;
+    const operational=fields.find(field=>operationalFields.has(field));
+    if(status==='verified'&&operational)return `Confirm ${operational.replaceAll('_',' ')} through a site visit or documented operator record. A photo can be submitted as a reported indication.`;
+    return null;
 }

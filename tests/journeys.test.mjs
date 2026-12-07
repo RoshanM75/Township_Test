@@ -147,3 +147,38 @@ test('a longer budget is suggested only when it preserves the selected walking n
     assert.ok(run(path, input({ budget_min: 10 })).routes.direct);
     assert.equal(run({ ...path, has_steps: true }).issue?.kind, 'needs');
 });
+
+test('pending favourable reports cannot reopen a checked blockage, lift outage or mapped stairway', () => {
+    const info = data(false);
+    const edge = { ...edges[0], has_steps: true };
+    const recent = { status: 'reported', observed_at: '2026-11-16T00:00:00Z' };
+    info.verifications = [record('path',1,{has_steps:false},recent)];
+    assert.equal(planJourney(nodes,[edge],info,input()).recommended,null);
+    info.verifications = [record('path',1,{path_open:false}), record('path',1,{path_open:true},recent)];
+    assert.equal(planJourney(nodes,[edges[0]],info,input()).recommended,null);
+    info.verifications = [record('entrance',101,{lift_available:false}), record('entrance',101,{lift_available:true},recent)];
+    assert.equal(planJourney(nodes,edges,info,input()).recommended,null);
+    info.verifications.push(record('entrance',101,{lift_available:true},{observed_at:'2026-11-16T05:00:00Z'}));
+    assert.ok(planJourney(nodes,edges,info,input()).recommended);
+});
+
+test('an unreviewed width or a mapped lift without a working-status check cannot fulfil strict requirements', () => {
+    const info=data(false);
+    info.verifications = [record('path',1,{clear_width_m:1.6},{status:'reported'})];
+    assert.equal(planJourney(nodes,[edges[0]],info,input({min_clear_width_m:1.2})).recommended,null);
+    const checked = data();
+    checked.assets = checked.assets.map(a => a.kind === 'entrance' ? {...a,properties:{...a.properties,lift_available:true}} : a);
+    assert.equal(planJourney(nodes,edges,checked,input({verified_only:true})).recommended,null);
+    checked.verifications.push(record('entrance',101,{lift_available:true}));
+    assert.ok(planJourney(nodes,edges,checked,input({verified_only:true})).recommended);
+});
+
+test('recommendation explains the largest ranking difference and distinguishes identical journeys', () => {
+    const model = edges.map(e => e.id === 1 ? { ...e, shade_morning: 0 } : { ...e, covered: true });
+    const plan = planJourney(nodes, model, data(false), input({ comfort: ['shelter'] }));
+    assert.equal(plan.explanation.reason,'comfort');
+    assert.equal(plan.explanation.alternative,'direct');
+    assert.ok(plan.routes[plan.recommended].unsheltered_m < plan.routes.direct.unsheltered_m);
+    assert.equal(planJourney(nodes,[edges[0]],data(),input()).explanation.reason,'same');
+    assert.equal(planJourney(nodes,[edges[0]],data(),input(),[],null,['direct']).explanation.reason,'only');
+});

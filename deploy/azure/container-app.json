@@ -1,0 +1,166 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "appName": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "environmentId": {
+      "type": "string",
+      "metadata": {
+        "description": "Resource ID of the existing Container Apps managed environment with private network access to PostgreSQL."
+      }
+    },
+    "identityId": {
+      "type": "string",
+      "metadata": {
+        "description": "Resource ID of an existing user-assigned identity with access to the image and referenced secrets."
+      }
+    },
+    "image": {
+      "type": "string",
+      "metadata": {
+        "description": "Registry/repository@sha256:digest of the approved server image."
+      }
+    },
+    "registry": {
+      "type": "string",
+      "metadata": {
+        "description": "Azure Container Registry login server, without https://."
+      }
+    },
+    "databaseSecretUri": {
+      "type": "string",
+      "metadata": {
+        "description": "Key Vault HTTPS secret URI for the runtime role's TLS-verified PostgreSQL connection string."
+      }
+    },
+    "foundry": {
+      "type": "object",
+      "defaultValue": {},
+      "metadata": {
+        "description": "Optional. Supply endpoint, deployment and keySecretUri together."
+      }
+    },
+    "speech": {
+      "type": "object",
+      "defaultValue": {},
+      "metadata": {
+        "description": "Optional. Supply region and keySecretUri together."
+      }
+    },
+    "publicOrigin": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional canonical https origin for same-origin staff writes behind the approved ingress, without trailing slash."
+      }
+    }
+  },
+  "variables": {
+    "databaseSecret": {
+      "name": "database-url",
+      "keyVaultUrl": "[parameters('databaseSecretUri')]",
+      "identity": "[parameters('identityId')]"
+    },
+    "env": [
+      {
+        "name": "NODE_ENV",
+        "value": "production"
+      },
+      {
+        "name": "DATABASE_URL",
+        "secretRef": "database-url"
+      },
+      {
+        "name": "TOWNSHIP_PUBLIC_ORIGIN",
+        "value": "[parameters('publicOrigin')]"
+      }
+    ],
+    "foundrySecrets": "[if(empty(parameters('foundry')), json('[]'), createArray(createObject('name', 'foundry-key', 'keyVaultUrl', parameters('foundry').keySecretUri, 'identity', parameters('identityId'))))]",
+    "foundryEnv": "[if(empty(parameters('foundry')), json('[]'), createArray(createObject('name', 'FOUNDRY_ENDPOINT', 'value', parameters('foundry').endpoint), createObject('name', 'FOUNDRY_DEPLOYMENT', 'value', parameters('foundry').deployment), createObject('name', 'FOUNDRY_API_KEY', 'secretRef', 'foundry-key')))]",
+    "speechSecrets": "[if(empty(parameters('speech')), json('[]'), createArray(createObject('name', 'speech-key', 'keyVaultUrl', parameters('speech').keySecretUri, 'identity', parameters('identityId'))))]",
+    "speechEnv": "[if(empty(parameters('speech')), json('[]'), createArray(createObject('name', 'AZURE_SPEECH_REGION', 'value', parameters('speech').region), createObject('name', 'AZURE_SPEECH_KEY', 'secretRef', 'speech-key')))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "[parameters('appName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": "[createObject(parameters('identityId'), createObject())]"
+      },
+      "properties": {
+        "environmentId": "[parameters('environmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 3000,
+            "transport": "auto",
+            "allowInsecure": false
+          },
+          "registries": [
+            {
+              "server": "[parameters('registry')]",
+              "identity": "[parameters('identityId')]"
+            }
+          ],
+          "secrets": "[concat(createArray(variables('databaseSecret')), variables('foundrySecrets'), variables('speechSecrets'))]"
+        },
+        "template": {
+          "scale": {
+            "minReplicas": 0,
+            "maxReplicas": 1
+          },
+          "containers": [
+            {
+              "name": "townshipgo",
+              "image": "[parameters('image')]",
+              "resources": {
+                "cpu": 1,
+                "memory": "2Gi"
+              },
+              "env": "[concat(variables('env'), variables('foundryEnv'), variables('speechEnv'))]",
+              "probes": [
+                {
+                  "type": "Startup",
+                  "tcpSocket": {
+                    "port": 3000
+                  },
+                  "periodSeconds": 5,
+                  "failureThreshold": 24
+                },
+                {
+                  "type": "Liveness",
+                  "tcpSocket": {
+                    "port": 3000
+                  },
+                  "periodSeconds": 20,
+                  "failureThreshold": 3
+                },
+                {
+                  "type": "Readiness",
+                  "httpGet": {
+                    "path": "/api/health",
+                    "port": 3000
+                  },
+                  "periodSeconds": 30,
+                  "timeoutSeconds": 10,
+                  "failureThreshold": 3
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

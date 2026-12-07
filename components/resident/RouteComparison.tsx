@@ -3,7 +3,7 @@ import { routeChoiceGroups } from '@/lib/resident-presentation';
 import { residentText, type ResidentLanguage, type ResidentLabel } from '@/lib/resident-language';
 import { roofMetres, routeLabel, walkMinutes } from '@/lib/resident-walking';
 import type { Mode } from '@/lib/routing';
-import type { JourneyRoute } from '@/lib/walking';
+import type { JourneyRoute, RouteRecommendation } from '@/lib/walking';
 
 const icons = { direct: Footprints, sheltered: CloudRain, coolest: Umbrella, safest: Lightbulb };
 
@@ -39,9 +39,21 @@ export function RouteChecks({ route, language }: { route: JourneyRoute; language
     </p>;
 }
 
-export default function RouteComparison({ routes, modes, chosen, fastest, night, language, recommended, onChoose }: {
+const reasons: Record<RouteRecommendation['reason'], ResidentLabel> = {
+    evidence: 'This route had a lower penalty for unchecked conditions.',
+    time: 'A shorter estimated journey contributed most to this recommendation.',
+    comfort: 'Your selected comfort preferences contributed most to this recommendation.',
+    daylight: 'Less modelled sun exposure contributed most to this recommendation.',
+    lighting: 'Less distance with poor or unknown lighting contributed most to this recommendation.',
+    rain: 'More roof cover during forecast rain contributed most to this recommendation.',
+    same: 'The compared options follow the same mapped journey.',
+    only: 'One option qualified for this recommendation.',
+    tie: 'Two different journeys ranked equally with your settings.',
+};
+
+export default function RouteComparison({ routes, modes, chosen, fastest, night, language, recommended, explanation, onChoose }: {
     routes: Partial<Record<Mode, JourneyRoute>>; modes: Mode[]; chosen: Mode; fastest: Mode; night: boolean;
-    language: ResidentLanguage; recommended?: Mode | null; onChoose: (mode: Mode) => void;
+    language: ResidentLanguage; recommended?: Mode | null; explanation?: RouteRecommendation; onChoose: (mode: Mode) => void;
 }) {
     const t = (label: ResidentLabel) => residentText(language, label);
     const base = routes[fastest]?.total_min ?? 0;
@@ -79,6 +91,11 @@ export default function RouteComparison({ routes, modes, chosen, fastest, night,
     const {lead,more}=routeChoiceGroups(routes,modes,chosen,fastest,recommended);
     return <div className="tg-stack" role="group" aria-label={t('Route choices')}>
         <div className="tg-route-grid">{choices(lead)}</div>
+        {explanation && recommended && <details className="tg-details">
+            <summary>{t('Why this recommendation?')}</summary>
+            <p className="tg-small"><strong>{t(routeLabel(recommended,night,fastest))}</strong> · {t(reasons[explanation.reason])}</p>
+            {explanation.alternative && <p className="tg-small">{t('Compared with')} {t(routeLabel(explanation.alternative,night,fastest))}.</p>}
+        </details>}
         {more.length > 0 && <details className="tg-details">
             <summary>{t('More route preferences')} · {more.length}</summary>
             <p className="tg-route-redundant">{t('Several route choices follow the same mapped path.')}</p>

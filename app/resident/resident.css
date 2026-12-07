@@ -36,7 +36,10 @@
 
 .tg-card{width:100%; min-height:3.5rem; padding:.55rem .75rem; border-radius:16px; border:var(--bw) solid var(--line);
   background:var(--surface); color:var(--ink); font:inherit; text-align:left; display:flex; align-items:center; gap:.65rem; cursor:pointer}
+.tg-size-choice input:checked + .tg-card,
 .tg-card[aria-checked="true"]{border-color:var(--brand); background:var(--brand-soft); box-shadow:0 0 0 2px var(--brand)}
+.tg-size-choice .tg-card { padding:.6rem .4rem; cursor:pointer; }
+.tg-size-choice input:focus-visible + .tg-card { outline:4px solid #1A56DB; outline-offset:3px; }
 .tg-card-center{justify-content:center; text-align:center; min-height:3rem; font-weight:700}
 
 .tg-badge{display:inline-block; font-size:.8rem; font-weight:800; line-height:1.2; padding:.15rem .6rem;

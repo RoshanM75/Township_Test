@@ -4,7 +4,7 @@ import { RequestError, validateReportId } from './validation.ts';
 import type { AssetKind, ObservationValue, PlaceCategory, VerificationRecord, VerificationTarget } from '../walking.ts';
 import { PILOTS, type PilotId } from '../pilots.ts';
 import { validateArea } from './pilots.ts';
-import { observationFields } from '../verification-fields.ts';
+import { observationFields, photoEvidenceProblem } from '../verification-fields.ts';
 
 const KINDS: AssetKind[] = ['destination', 'entrance', 'rest', 'shelter', 'toilet', 'water', 'transit'];
 const CATEGORIES: PlaceCategory[] = ['healthcare', 'food', 'park', 'community', 'shopping', 'transport', 'other'];
@@ -29,7 +29,7 @@ function attributes(value: unknown, target: VerificationTarget) {
         } else if (spec.kind === 'number') {
             const min = spec.percent ? 0 : spec.min ?? -Infinity;
             const max = spec.percent ? 1 : spec.max ?? Infinity;
-            if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max || (['surface_rating','step_count'].includes(field) && !Number.isInteger(v))) throw new RequestError(`${field} is out of range.`);
+            if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max || (['surface_rating','step_count','shade_observed'].includes(field) && !Number.isInteger(v))) throw new RequestError(`${field} is out of range.`);
         } else if (spec.kind === 'choice') {
             if (typeof v !== 'string' || !spec.options?.includes(v)) throw new RequestError(`Choose a valid value for ${field}.`);
         } else if (field === 'opening_hours') text(v, 'Opening hours', 100);
@@ -38,15 +38,18 @@ function attributes(value: unknown, target: VerificationTarget) {
     return output;
 }
 
-export async function walkingData(area:PilotId='elmina') {
+export async function walkingData(area:PilotId='elmina', privateEvidence=false) {
     const [assets, records] = await Promise.all([
         getPool().query(`SELECT a.id::text, a.external_id, a.parent_id::text, a.kind, a.category, a.name, a.lat, a.lng,
             a.source, a.source_ref, a.properties, a.edge_id::float8 AS edge_id, a.edge_fraction, a.connection_distance_m,
             ST_Y(ST_LineInterpolatePoint(e.geom, a.edge_fraction)) AS anchor_lat,
             ST_X(ST_LineInterpolatePoint(e.geom, a.edge_fraction)) AS anchor_lng
             FROM walking_assets a LEFT JOIN path_edges e ON e.id = a.edge_id WHERE a.area_id=$1 ORDER BY a.name, a.id`,[area]),
-        getPool().query(`SELECT id::text, target_type, target_id::text, status, observed_at, valid_until, reviewer,
-            method, source_ref, notes, attributes, created_at FROM verification_records WHERE area_id=$1 ORDER BY observed_at DESC, id DESC`,[area]),
+        getPool().query(`SELECT id::text, target_type, target_id::text, status, observed_at, valid_until,
+            CASE WHEN $2 THEN reviewer WHEN status='reported' THEN 'Community observation' ELSE 'Field record' END AS reviewer,
+            method, CASE WHEN $2 OR source_ref ~ '^report:[0-9]+$' THEN source_ref ELSE '' END AS source_ref,
+            CASE WHEN $2 THEN notes ELSE '' END AS notes, attributes, created_at
+            FROM verification_records WHERE area_id=$1 ORDER BY observed_at DESC, id DESC`,[area,privateEvidence]),
     ]);
     const meta=await getPool().query('SELECT value FROM app_metadata WHERE key=$1',[`pilot:${area}:revision`]);
     if(area!=='elmina'&&!meta.rows[0])throw new RequestError(`The ${PILOTS[area].short_name} walking dataset has not been imported into this server yet.`,503);
@@ -87,7 +90,7 @@ export async function addAsset(body: unknown) {
     finally { client.release(); }
 }
 
-export async function addVerification(body: unknown) {
+export async function addVerification(body: unknown, staffActorId?: string) {
     const input = object(body), target = String(input.target_type) as VerificationTarget;
     if (!['path', 'crossing', 'entrance', 'facility'].includes(target)) throw new RequestError('Choose a valid verification target.');
     const id = validateReportId(String(input.target_id));
@@ -103,6 +106,10 @@ export async function addVerification(body: unknown) {
     if (status === 'verified' && until === null) throw new RequestError('Verified observations need a review date.');
     const reviewer = text(input.reviewer, 'Auditor or team', 80, true), reference = text(input.source_ref, 'Source reference', 500), notes = text(input.notes, 'Notes', 2000);
     const values = attributes(input.attributes, target);
+    const photoProblem=photoEvidenceProblem(method,status,Object.keys(values));
+    if(photoProblem)throw new RequestError(photoProblem);
+    if(status==='verified' && method==='operator_record' && !reference)
+        throw new RequestError('Include a dated operator record reference when verifying a condition from records.');
     if (!Object.keys(values).length) throw new RequestError('Record at least one observed condition.');
     const client = await getPool().connect();
     try {
@@ -116,9 +123,9 @@ export async function addVerification(body: unknown) {
         if (typeof values.connection_length_m === 'number' && values.connection_length_m + .5 < Number(entity.rows[0].connection_distance_m ?? 0)) {
             throw new RequestError('A measured connection cannot be shorter than the straight-line distance to the path.');
         }
-        const result = await client.query(`INSERT INTO verification_records(target_type,target_id,status,observed_at,valid_until,reviewer,method,source_ref,notes,attributes,area_id)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id::text`,
-        [target, id, status, new Date(observed), until === null ? null : new Date(until), reviewer, method, reference, notes, JSON.stringify(values),area]);
+        const result = await client.query(`INSERT INTO verification_records(target_type,target_id,status,observed_at,valid_until,reviewer,method,source_ref,notes,attributes,area_id,staff_actor_id)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id::text`,
+        [target, id, status, new Date(observed), until === null ? null : new Date(until), reviewer, method, reference, notes, JSON.stringify(values),area,staffActorId??null]);
         await client.query('COMMIT'); return result.rows[0];
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }

@@ -1,3 +1,4 @@
+import {physicalRepair} from './repair-evidence.ts';
 import { reportStatus } from './report-status.ts';
 import { evidenceFor } from './verification.ts';
 import type { MaintenanceDefect } from './types.ts';
@@ -133,7 +134,7 @@ export function operatorActivity(reports: MaintenanceDefect[], area: PilotId, da
     const opened = reports.filter(report => within(report.created_at, from, asOf));
     const checked = reports.filter(report => !report.dismissed_at && within(report.checked_at, from, asOf));
     const resolved = reports.filter(report => !report.dismissed_at && within(report.fixed_at, from, asOf));
-    const fixed = resolved.filter(report=>report.kind!=='check_requested');
+    const fixed = resolved.filter(report=>!report.kind||physicalRepair(report.kind));
     const resolvedFieldChecks=resolved.filter(report=>report.kind==='check_requested').length;
     const open = reports.filter(report => report.status !== 'fixed');
     const teams = new Map<string | null, { team: string | null; open: number; checked: number; overdue: number }>();
@@ -180,7 +181,10 @@ export function operatorActivity(reports: MaintenanceDefect[], area: PilotId, da
         hotspots: hotspots.slice(0, 20), buckets };
 }
 
-export type OperatorActivity = ReturnType<typeof operatorActivity>;
+export type OperatorActivity = ReturnType<typeof operatorActivity> & {field_outcomes?:{
+    verified_cases:number; report_to_field_hours:number|null; work_cases:number; field_to_work_hours:number|null;
+    reinspections:number; paired_journeys:number; newly_reached:number; distinct_gains:number; newly_blocked:number;
+}};
 export type CoverageRow = ReturnType<typeof coverageByKind>[number];
 
 export function caseExportRow(report: MaintenanceDefect, area: PilotId, dataset: string) {

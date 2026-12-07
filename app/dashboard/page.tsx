@@ -16,13 +16,14 @@ import PreviewNotice from '@/components/walking/PreviewNotice';
 import { IS_PAGES_PREVIEW,sitePath } from '@/lib/site';
 import {
     Footprints, AlertTriangle, AlertCircle, Lightbulb, Sun, Accessibility,
-    MapPin, RefreshCw, Check, X, ClipboardList, Wallet, BarChart3, ShieldCheck, Wrench, ArrowUpRight, Building2,
+    MapPin, RefreshCw, Check, X, ClipboardList, BarChart3, ShieldCheck, Wrench, ArrowUpRight, Building2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { loadReports, checkReport, markReportFixed, loadWalkingData } from '@/lib/api';
+import { loadReports, checkReport, markReportFixed, updateRepairCase, loadWalkingData } from '@/lib/api';
 import type { MaintenanceDefect } from '@/lib/types';
 import { PILOTS,pilotFromParams,isPilotAvailable,type PilotId } from '@/lib/pilots';
 import { useClientReady } from '@/lib/use-client-ready';
+import { pollWhileVisible } from '@/lib/visible-poll';
 import PilotSelector from '@/components/walking/PilotSelector';
 import ReviewerAccess, { useReviewerKey } from '@/components/review/ReviewerAccess';
 import { reportStatus } from '@/lib/report-status';
@@ -32,6 +33,9 @@ import PilotUnavailable from '@/components/walking/PilotUnavailable';
 import { isOverdue, malaysiaDate, rankOpenCases, reportTarget } from '@/lib/operator';
 import ActivityPanel from '@/components/operator/ActivityPanel';
 import TargetsPanel from '@/components/operator/TargetsPanel';
+import type { WalkingAsset } from '@/lib/walking';
+import {physicalRepair} from '@/lib/repair-evidence';
+import RepairEvidence from '@/components/operator/RepairEvidence';
 import AssignmentEditor from '@/components/operator/AssignmentEditor';
 
 const InteractiveMap = dynamic(() => import('@/components/map/InteractiveMap'), { ssr: false });
@@ -101,13 +105,14 @@ export default function AdminDashboardPage() {
     const ready=useClientReady();
     return ready?<Suspense fallback={<p role="status">Loading area…</p>}><DashboardWithParams/></Suspense>:<main className="p-6" role="status">Loading maintenance dashboard…</main>;
 }
-function DashboardWithParams(){const params=useSearchParams(),area=pilotFromParams(params);return isPilotAvailable(area)?<DashboardWorkspace key={params.toString()} area={area}/>:<PilotUnavailable area={area}/>;}
+function DashboardWithParams(){const params=useSearchParams(),area=pilotFromParams(params);const view=params.get('section')??params.get('view');const initial:Section=view==='impact'||view==='activity'||view==='targets'||view==='discovery'?view:'cases';return isPilotAvailable(area)?<DashboardWorkspace key={params.toString()} area={area} initial={initial}/>:<PilotUnavailable area={area}/>;}
 
-function DashboardWorkspace({area}:{area:PilotId}) {
+function DashboardWorkspace({area,initial}:{area:PilotId;initial:Section}) {
     const router=useRouter();
-    const [reviewerKey, setReviewerKey] = useReviewerKey();
+    const [reviewerKey, setReviewerKey, role] = useReviewerKey(area);
+    const canReview=role==='reviewer'||role==='admin', canMaintain=role==='maintenance'||role==='admin';
     const operatorKey = IS_PAGES_PREVIEW ? '' : reviewerKey;
-    const [section, setSection] = useState<Section>('cases');
+    const [section, setSection] = useState<Section>(initial);
     const [focusTarget, setFocusTarget] = useState<NonNullable<ReturnType<typeof reportTarget>>>();
     const [teamFilter, setTeamFilter] = useState('');
     const [overdueOnly, setOverdueOnly] = useState(false);
@@ -116,7 +121,9 @@ function DashboardWorkspace({area}:{area:PilotId}) {
     const [reviewNote, setReviewNote] = useState('');
     const [defects, setDefects] = useState<MaintenanceDefect[]>([]);
     const [loading, setLoading] = useState(true);
-    const [dataCounts, setDataCounts] = useState({ places: 0 });
+    const [assets,setAssets]=useState<WalkingAsset[]>([]);
+    const [closed,setClosed]=useState<MaintenanceDefect[]>([]);
+    const [closedId,setClosedId]=useState('');
     const [loadError, setLoadError] = useState('');
     const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
@@ -134,25 +141,30 @@ function DashboardWorkspace({area}:{area:PilotId}) {
     const [refreshVersion, setRefreshVersion] = useState(0);
 
     useEffect(() => {
-        let cancelled = false;
-        async function loadData(silent = false) {
+        async function loadData(signal: AbortSignal) {
             try {
-                const [{ reports }, walking] = await Promise.all([loadReports('open', area, operatorKey), loadWalkingData(area)]);
-                if (cancelled) return;
-                setDefects(reports);
-                setDataCounts({ places: walking.assets.filter(a => ['destination','transit'].includes(a.kind)).length });
+                const [{ reports }, walking] = await Promise.all([
+                    loadReports(operatorKey ? 'all' : 'open', area, operatorKey, signal), loadWalkingData(area, undefined, signal),
+                ]);
+                if (signal.aborted) return;
+                setDefects(reports.filter(r=>r.status!=='fixed'));
+                setClosed(reports.filter(r=>r.status==='fixed'));
+                setAssets(walking.assets);
                 setLoadError('');
                 setLastUpdated(new Date());
             } catch (err) {
-                if (!cancelled) setLoadError(err instanceof Error ? err.message : 'The report queue could not be loaded.');
+                if (!signal.aborted) setLoadError(err instanceof Error ? err.message : 'The report queue could not be loaded.');
             } finally {
-                if (!cancelled && !silent) setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         }
 
-        void loadData();
-        const timer = IS_PAGES_PREVIEW ? undefined : setInterval(() => void loadData(true), POLL_MS);
-        return () => { cancelled = true; clearInterval(timer); };
+        // A published snapshot needs one read. Private queues refresh while visible
+        // and changing the staff identity cancels the previous queue request.
+        if (!IS_PAGES_PREVIEW) return pollWhileVisible(POLL_MS, loadData);
+        const controller = new AbortController();
+        void loadData(controller.signal);
+        return () => controller.abort();
     }, [refreshVersion, area, operatorKey]);
 
     // Notices fade away on their own
@@ -212,7 +224,7 @@ function DashboardWorkspace({area}:{area:PilotId}) {
     const metrics = {
         open: defects.length,
         blockers: defects.filter(report => report.severity === 'blocker').length,
-        cost: defects.reduce((total, report) => total + (report.estimated_cost_rm ?? 0), 0),
+        waiting: defects.filter(r=>r.work_completed_at).length,
         unassigned: defects.filter(report => !report.responsible_team).length,
     };
 
@@ -276,11 +288,13 @@ function DashboardWorkspace({area}:{area:PilotId}) {
         setFixingId(id);
 
         try {
-            await markReportFixed(id, area, reviewerKey);
-            setDefects((prev) => prev.filter((d) => String(d.id) !== id));
+            const result=defect.work_completed_at ? await updateRepairCase(id,area,reviewerKey,'reinspect') : await markReportFixed(id,area,reviewerKey);
+            const report=result.report;
+            if(!report) throw new Error('Case update was not returned.');
+            setDefects(prev=>report.status==='fixed'?prev.filter(d=>String(d.id)!==id):prev.map(d=>String(d.id)===id?report:d));
             setRefreshVersion(value => value + 1);
-            setSelectedId((cur) => (cur === id ? null : cur));
-            setNotice({ tone: 'ok', text: 'Marked as fixed.' });
+            if(report.status==='fixed'){setSelectedId(null);setClosedId(id);}
+            setNotice({tone:'ok',text:report.status==='fixed'?report.after_observation_id?'Site reinspection accepted. Routing restriction lifted.':'Information case resolved.':'Work recorded. The routing restriction remains active pending site reinspection.'});
         } catch (err) {
             console.error('Failed to update defect state:', err);
             setNotice({ tone: 'error', text: err instanceof Error ? err.message : 'Could not update the report.' });
@@ -320,18 +334,18 @@ function DashboardWorkspace({area}:{area:PilotId}) {
         return (
             <button
                 onClick={(e) => handleFixClick(id, e)}
-                disabled={busy || !reviewerKey}
+                disabled={busy || !(defectById.get(id)?.work_completed_at ? canReview : canMaintain)}
                 className={`${pad} rounded-lg font-bold border transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${confirming
                     ? 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
                     : 'bg-white border-emerald-700 text-emerald-800 hover:bg-emerald-50'
                     }`}
             >
-                {busy ? 'Saving…' : confirming ? 'Click to confirm' : defectById.get(id)?.kind==='check_requested'?'Resolve request':'Mark fixed'}
+                {busy ? 'Saving…' : confirming ? 'Click to confirm' : defectById.get(id)?.work_completed_at?'Accept site reinspection':physicalRepair(defectById.get(id)?.kind)?'Log work completion':'Resolve information case'}
             </button>
         );
     }
 
-    const shownCost = visibleItems.reduce((acc, item) => acc + (defectById.get(item.id)?.estimated_cost_rm ?? 0), 0);
+    const closedCase=closed.find(row=>String(row.id)===closedId);
     const selectedTarget = selectedDefect ? reportTarget(selectedDefect) : null;
 
 
@@ -360,25 +374,25 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                     <div><p className="tg-work-kicker">Neighbourhood operations</p><h1>Walking network overview</h1>
                         <p>Review local conditions and prioritise the improvements that matter.</p></div>
                     <div className="tg-work-toolbar">
-                        <PilotSelector area={area} onChange={next=>router.replace(`?area=${next}`)}/>
+                        <PilotSelector area={area} onChange={next=>router.replace(`?area=${next}&view=${section}`)}/>
                         <button type="button" disabled={loading} className="tg-work-refresh" onClick={()=>{setLoading(true);setRefreshVersion(value=>value+1);}}><RefreshCw className={loading?'animate-spin':''} size={17} aria-hidden/>Refresh</button>
                         <span className="tg-work-feed">{IS_PAGES_PREVIEW?'Snapshot preview':lastUpdated?`Updated ${lastUpdated.toLocaleTimeString('en-MY',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit'})} MYT · updates every 30 s`:'Loading…'}</span>
                     </div>
                 </div>
                 <PreviewNotice area={area}/>
 
-                {!IS_PAGES_PREVIEW && <ReviewerAccess reviewerKey={reviewerKey} onKey={key => {
-                    setReviewerKey(key);
+                {!IS_PAGES_PREVIEW && <ReviewerAccess area={area} reviewerKey={reviewerKey} onKey={key => {
+                    setReviewerKey(key);setDefects([]);setClosed([]);setSelectedId(null);
                     if (!key) { setTeamFilter(''); setOverdueOnly(false); setCaseStatus('all'); }
                 }} />}
                 <nav aria-label="Operator workspace" className="tg-work-tabs">
                     {([{value:'cases',label:'Maintenance queue',short:'Queue',Icon:ClipboardList},{value:'activity',label:'Activity and exports',short:'Activity',Icon:BarChart3},
-                        {value:'targets',label:'Access and responsibility',short:'Access records',Icon:ShieldCheck},{value:'impact',label:'Maintenance impact',short:'Repair impact',Icon:Wrench},{value:'discovery',label:'Places and indoor data',short:'Places & indoors',Icon:Building2}] as const)
+                        {value:'targets',label:'Access and responsibility',short:'Access records',Icon:ShieldCheck},{value:'impact',label:'Accessibility repair optimizer',short:'Repair optimizer',Icon:Wrench},{value:'discovery',label:'Places and indoor data',short:'Places & indoors',Icon:Building2}] as const)
                         .map(({value,label,short,Icon})=><button type="button" key={value} aria-label={label} aria-pressed={section===value} onClick={()=>{setSection(value);if(value==='targets')setFocusTarget(undefined);}}>
                             <Icon size={20} strokeWidth={1.8} aria-hidden/><span>{short}</span></button>)}
                 </nav>
                 {section !== 'cases' && section !== 'impact' && section !== 'discovery' && !operatorKey && <p className="rounded-xl border border-slate-300 bg-white p-4">
-                    {IS_PAGES_PREVIEW ? 'Live operator tools are available on the server app.' : 'Enter the reviewer key to open this workspace.'}
+                    {IS_PAGES_PREVIEW ? 'Live operator tools are available on the server app.' : 'Sign in with your staff credential to open this workspace.'}
                 </p>}
                 {section === 'activity' && operatorKey && <ActivityPanel area={area} reviewerKey={operatorKey} onOpenCase={id => {
                     setSection('cases'); setFilter('all'); setTeamFilter(''); setOverdueOnly(false); setCaseStatus('all'); setSelectedId(id);
@@ -388,12 +402,19 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                 {section === 'discovery' && <DiscoveryAdmin key={area} area={area} reviewerKey={operatorKey}/>}
                 {section === 'cases' && <>
                 <PilotSources area={area}/>
+                {operatorKey&&<details className="rounded-xl bg-white border p-4">
+                    <summary className="font-bold cursor-pointer">Closed cases and witnessed outcomes ({closed.length})</summary>
+                    {!!closed.length&&<label className="block mt-2 text-sm">Case history<select className="block min-h-11 max-w-full border rounded" value={closedId} onChange={e=>setClosedId(e.target.value)}>
+                        <option value="">Choose a case</option>{closed.map(row=><option key={row.id} value={String(row.id)}>#{row.id} · {row.location_name} · {reportStatus(row)}</option>)}</select></label>}
+                    {closedCase&&<><p className="text-sm my-2">{reportStatus(closedCase)}{closedCase.duplicate_of&&` · original case #${closedCase.duplicate_of}`}</p>
+                        <RepairEvidence key={closedCase.id} report={closedCase} area={area} access={operatorKey} canReview={canReview} assets={assets} related={[]} onChange={()=>setRefreshVersion(v=>v+1)}/></>}
+                </details>}
                 {/* KPI strip */}
                 <section aria-label="Key figures" className="tg-work-kpis">
                     <Kpi Icon={ClipboardList} label="Open cases" value={IS_PAGES_PREVIEW?'—':metrics.open.toLocaleString()} sub={IS_PAGES_PREVIEW?'Shared cases unavailable':'Waiting for a check or fix'} />
                     <Kpi Icon={AlertTriangle} label="Critical blockers" value={IS_PAGES_PREVIEW?'—':metrics.blockers.toLocaleString()} sub={IS_PAGES_PREVIEW?'Requires live case data':'Stop some people walking'} />
-                    <Kpi Icon={Wallet} label="Backlog cost" value={IS_PAGES_PREVIEW?'—':`RM ${metrics.cost.toLocaleString()}`} sub={IS_PAGES_PREVIEW?'Requires live case data':'Estimated, all open defects'} />
-                    <Kpi Icon={Footprints} label="Mapped places" value={dataCounts.places.toLocaleString()} sub="Recorded destinations & stops" />
+                    <Kpi Icon={Wrench} label="Awaiting reinspection" value={IS_PAGES_PREVIEW?'—':metrics.waiting.toLocaleString()} sub="Work logged, field check pending" />
+                    <Kpi Icon={Footprints} label="Mapped places" value={assets.filter(a=>a.kind==='destination'||a.kind==='transit').length.toLocaleString()} sub="Recorded destinations & stops" />
                     <Kpi Icon={ClipboardList} label="Unassigned cases" value={IS_PAGES_PREVIEW?'—':metrics.unassigned.toLocaleString()} sub="Open cases awaiting a team" />
                 </section>
 
@@ -440,10 +461,10 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                                             <X className="w-4 h-4" aria-hidden />
                                         </button>
                                     </div>
-                                    <dl className="grid grid-cols-4 gap-3 text-sm">
+                                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                                         <div><dt className="text-xs text-slate-500">Severity</dt><dd className="mt-0.5"><SeverityBadge severity={selectedDefect.severity ?? 'comfort'} /></dd></div>
                                         <div><dt className="text-xs text-slate-500">Type</dt><dd className="font-semibold">{selectedDefect.category}</dd></div>
-                                        <div><dt className="text-xs text-slate-500">Estimated cost</dt><dd className="font-semibold tabular-nums">{selectedDefect.estimated_cost_rm ? `RM ${selectedDefect.estimated_cost_rm.toLocaleString()}` : 'Awaiting estimate'}</dd></div>
+                                        <div><dt className="text-xs text-slate-500">Legacy estimate</dt><dd className="font-semibold tabular-nums">{selectedDefect.estimated_cost_rm ? `RM ${selectedDefect.estimated_cost_rm.toLocaleString()}` : 'Awaiting estimate'}</dd></div>
                                         <div><dt className="text-xs text-slate-500">Reported</dt><dd className="font-semibold">{timeAgo(selectedDefect.created_at)}</dd></div>
                                     </dl>
                                     <p className="text-sm font-bold">{reportStatus(selectedDefect)}
@@ -453,19 +474,16 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                                         {selectedDefect.observed_at && ` · Observed ${malaysiaTimeLabel(selectedDefect.observed_at, 'en', true)} MYT`}</p>}
                                     {selectedDefect.map_updated_at && <p className="text-sm">Map updated {malaysiaTimeLabel(selectedDefect.map_updated_at, 'en', true)} MYT</p>}
                                     {selectedDefect.review_note && <p className="text-sm">{selectedDefect.review_note}</p>}
-                                    {operatorKey && <AssignmentEditor key={selectedDefect.id} area={area} reviewerKey={operatorKey} report={selectedDefect} onSaved={report => {
+                                    {operatorKey && canMaintain && <AssignmentEditor key={selectedDefect.id} area={area} reviewerKey={operatorKey} report={selectedDefect} onSaved={report => {
                                         setDefects(previous => previous.map(row => String(row.id) === String(report.id) ? report : row));
                                         setRefreshVersion(value => value + 1);
                                         setNotice({ tone: 'ok', text: 'Assignment saved.' });
                                     }} />}
                                     {operatorKey && selectedTarget && <button type="button" className="min-h-11 text-sm font-bold text-[#7F1D22] underline"
                                         onClick={() => { setFocusTarget(selectedTarget); setSection('targets'); }}>View mapped target and responsibility</button>}
-                                    {operatorKey && selectedTarget && <div className="rounded-lg bg-slate-50 p-3 space-y-2 border border-slate-200">
-                                        <p className="text-sm">{selectedDefect.kind==='check_requested'?'This is an information request, not a confirmed defect. Record the observed condition to update the walking map.':'Record a fresh field observation after a repair. Closing a work order does not replace any separate verified restriction.'}</p>
-                                        <button type="button" className="block min-h-11 text-sm font-bold underline"
-                                            onClick={()=>{setFocusTarget(selectedTarget);setSection('targets');}}>Open target&rsquo;s field-check record</button>
-                                        <button type="button" className="block min-h-11 text-sm font-bold underline" onClick={()=>setSection('impact')}>Compare potential repair impact</button>
-                                    </div>}
+                                    {operatorKey && <RepairEvidence key={selectedDefect.id} report={selectedDefect} area={area} access={operatorKey} canReview={canReview} assets={assets} related={related}
+                                        onChange={()=>setRefreshVersion(v=>v+1)}/>}
+                                    <button type="button" className="block min-h-11 text-sm font-bold underline" onClick={()=>setSection('impact')}>Compare a hypothetical repair package</button>
                                     {related.length > 0 && <details className="text-sm">
                                         <summary className="min-h-8 cursor-pointer font-bold">Related open reports · {related.length}</summary>
                                         <ul>{related.map(report => <li key={report.id}>
@@ -474,7 +492,7 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                                             </button>
                                         </li>)}</ul>
                                     </details>}
-                                    {selectedDefect.checked_at ? renderFixButton(String(selectedDefect.id), 'md') : !IS_PAGES_PREVIEW &&
+                                    {selectedDefect.checked_at ? renderFixButton(String(selectedDefect.id), 'md') : canReview &&
                                         <form key={selectedDefect.id} className="space-y-2" onSubmit={event => void confirmReport(event, String(selectedDefect.id))}>
                                             {selectedDefect.kind === 'shade_correction' && <label className="block text-sm font-bold">Condition checked for this segment
                                                 <select name="shade_result" defaultValue="" className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-2" required>
@@ -656,7 +674,6 @@ function DashboardWorkspace({area}:{area:PilotId}) {
                         {!loading && visibleItems.length > 0 && (
                             <p className="text-xs text-slate-500 border-t border-slate-100 pt-3">
                                 Showing <b className="tabular-nums">{visibleItems.length}</b> of <b className="tabular-nums">{rankedAll.length}</b> open defects
-                                · <b className="tabular-nums">RM {shownCost.toLocaleString()}</b> estimated
                             </p>
                         )}
                     </div>

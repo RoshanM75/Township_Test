@@ -282,3 +282,81 @@ CREATE TABLE IF NOT EXISTS discovery_contributions (
 );
 CREATE INDEX IF NOT EXISTS discovery_public_feed_idx
     ON discovery_contributions(area_id,dataset_id,status,valid_until,asset_id);
+
+-- A work order and a site reinspection have distinct timestamps. Legacy closures stay intact.
+ALTER TABLE defect_reports ALTER COLUMN estimated_cost_rm DROP NOT NULL;
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS work_completed_at TIMESTAMPTZ;
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS work_completed_by TEXT;
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS rechecked_by TEXT;
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS before_observation_id BIGINT REFERENCES verification_records(id);
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS after_observation_id BIGINT REFERENCES verification_records(id);
+ALTER TABLE defect_reports ADD COLUMN IF NOT EXISTS duplicate_of BIGINT REFERENCES defect_reports(id);
+
+-- Comparable real walks by an authorized team. No participant identities or GPS traces.
+CREATE TABLE IF NOT EXISTS repair_journey_checks (
+    report_id BIGINT NOT NULL REFERENCES defect_reports(id),
+    origin_id BIGINT NOT NULL REFERENCES walking_assets(id),
+    destination_id BIGINT NOT NULL REFERENCES walking_assets(id),
+    profile TEXT NOT NULL CHECK (profile IN ('everyday','wheelchair')),
+    budget_min SMALLINT NOT NULL CHECK (budget_min BETWEEN 1 AND 120),
+    phase TEXT NOT NULL CHECK (phase IN ('before','after')),
+    outcome TEXT NOT NULL CHECK (outcome IN ('reached','blocked')),
+    observed_at TIMESTAMPTZ NOT NULL,
+    source_ref TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (origin_id <> destination_id),
+    PRIMARY KEY (report_id,origin_id,destination_id,profile,budget_min,phase)
+);
+
+-- One managing institution per pilot. Public geography continues to use area_id.
+CREATE TABLE IF NOT EXISTS staff_institutions (
+    id text PRIMARY KEY CHECK (id ~ '^[a-z0-9-]{1,60}$')
+);
+CREATE TABLE IF NOT EXISTS staff_areas (
+    area_id text PRIMARY KEY CHECK (area_id IN ('elmina','pasar-seni','um-campus','kuala-lumpur')),
+    institution_id text NOT NULL REFERENCES staff_institutions(id)
+);
+CREATE TABLE IF NOT EXISTS staff_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    institution_id text NOT NULL REFERENCES staff_institutions(id),
+    display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 80),
+    role text NOT NULL CHECK (role IN ('surveyor','reviewer','maintenance','admin')),
+    token_hash char(64) NOT NULL UNIQUE,
+    valid_until timestamptz NOT NULL,
+    revoked_at timestamptz,
+    UNIQUE (institution_id,display_name)
+);
+CREATE TABLE IF NOT EXISTS staff_sessions (
+    token_hash char(64) PRIMARY KEY,
+    account_id uuid NOT NULL REFERENCES staff_accounts(id),
+    expires_at timestamptz NOT NULL
+);
+-- Bind each session to the precise personal credential used for sign-in so
+-- rotation also invalidates a sign-in concurrently in flight.
+ALTER TABLE staff_sessions ADD COLUMN IF NOT EXISTS credential_hash char(64);
+CREATE INDEX IF NOT EXISTS staff_session_expiry ON staff_sessions(expires_at);
+-- Access decisions and attempted writes. Domain histories record committed outcomes.
+CREATE TABLE IF NOT EXISTS staff_access_log (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    occurred_at timestamptz NOT NULL DEFAULT now(),
+    institution_id text NOT NULL REFERENCES staff_institutions(id),
+    actor_id uuid NOT NULL REFERENCES staff_accounts(id),
+    area_id text NOT NULL,
+    role text NOT NULL,
+    permission text NOT NULL,
+    method text NOT NULL,
+    resource text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS staff_access_recent ON staff_access_log(institution_id,occurred_at DESC);
+CREATE TABLE IF NOT EXISTS intake_quota (
+    bucket text NOT NULL,
+    subject text NOT NULL,
+    window_start bigint NOT NULL,
+    attempts integer NOT NULL,
+    PRIMARY KEY(bucket,subject)
+);
+
+-- Legacy imports retain their original attribution. New staff observations also record a stable private actor.
+ALTER TABLE verification_records ADD COLUMN IF NOT EXISTS staff_actor_id uuid REFERENCES staff_accounts(id);

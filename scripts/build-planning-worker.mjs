@@ -1,19 +1,59 @@
+// These entry points run as native browser modules outside Next.js. Follow the
+// actual emitted imports so adding a routing dependency also ships it offline.
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { mkdir,readFile,writeFile } from 'node:fs/promises';
-const root=new URL('../',import.meta.url),out=new URL('public/planning-worker/',root),offline=new URL('public/offline-planner/',root);
-await Promise.all([mkdir(out,{recursive:true}),mkdir(offline,{recursive:true})]);
-const worker=['kl-boundary','spatial-grid','city-routing','routing','pedestrian-world','pedestrian-geometry','comfort','solar-shade','route-shade','walking','walking-geometry','verification','path-anchors','report-status','place-details','route-conditions','journeys','errand-planner','place-goals','discovery-data','indoor-routing','sidequest','maintenance-impact','walk-tools','planning-dispatch','planning-entry'];
-const extra=['planner-client','pilots','precinct','walking-profile','walk-library','walk-timeline','pedestrian-guidance','resident-language','map-detail','map-themes','neighbourhood-pack','neighbourhood-storage','offline-shell','offline-neighbourhood-map','offline-neighbourhood-app'];
-for(const name of [...worker,...extra]){
-    const source=await readFile(new URL(`lib/${name}.ts`,root),'utf8');
-    const result=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022,verbatimModuleSyntax:true}});
-    const code=result.outputText.replace(/(from\s+['"]\.\/[^'"]+)\.ts(['"])/g,'$1.js$2');
-    if(worker.includes(name))await writeFile(new URL(`${name}.js`,out),code);
-    // Standalone browser planner does not use Next build-time flags. Its
-    // actual available areas come exclusively from the published catalogue.
-    const browserCode=code.replaceAll('process.env.NEXT_PUBLIC_SITE_MODE',"'pages'").replaceAll('process.env.NEXT_PUBLIC_KL_CITY_AVAILABLE',"'true'").replaceAll('process.env.NEXT_PUBLIC_KL_PILOT_AVAILABLE',"'true'").replaceAll('process.env.NEXT_PUBLIC_UM_PILOT_AVAILABLE',"'true'");
-    await writeFile(new URL(`${name}.js`,offline),browserCode);
+
+const src = fileURLToPath(new URL('../lib/', import.meta.url));
+const pub = fileURLToPath(new URL('../public/', import.meta.url));
+const compiled = new Map();
+
+async function compile(name) {
+    if (compiled.has(name)) return compiled.get(name);
+    const source = await readFile(join(src, name.replace(/\.js$/, '.ts')), 'utf8');
+    const { outputText: code } = ts.transpileModule(source, { compilerOptions: {
+        target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022,
+        verbatimModuleSyntax: true, rewriteRelativeImportExtensions: true,
+    } });
+    const imports = ts.preProcessFile(code, true, true).importedFiles.map(({ fileName }) => {
+        const target = posix.join(posix.dirname(name), fileName);
+        if (!/^\.\.?\//.test(fileName) || !target.endsWith('.js') || target.startsWith('../')) {
+            throw Error(`Standalone planner import ${fileName} in ${name} must resolve to a local browser module.`);
+        }
+        return target;
+    });
+    const output = { code, imports };
+    compiled.set(name, output);
+    return output;
 }
-console.log('The pedestrian planning workers are ready. They run locally and make no network requests.');
+
+async function buildModules(directory, entries, offline = false) {
+    const out = join(pub, directory);
+    const modules = new Set(entries);
+    // Set iteration visits new dependencies once, including cyclic imports.
+    for (const name of modules) {
+        const { imports } = await compile(name);
+        for (const dependency of imports) modules.add(dependency);
+    }
+    for (const name of modules) {
+        const { code } = compiled.get(name);
+        // The standalone UI gets actual area availability from the pack catalogue.
+        const browserCode = offline ? code
+            .replaceAll('process.env.NEXT_PUBLIC_SITE_MODE', "'pages'")
+            .replace(/process\.env\.NEXT_PUBLIC_(?:KL_CITY|KL_PILOT|UM_PILOT)_AVAILABLE\b/g, "'true'") : code;
+        await mkdir(join(out, dirname(name)), { recursive: true });
+        await writeFile(join(out, name), browserCode);
+    }
+    // Only generated JS is pruned. Old modules must not enter the download manifest.
+    for (const name of await readdir(out, { recursive: true })) {
+        if (name.endsWith('.js') && !modules.has(name.split('\\').join('/'))) await rm(join(out, name));
+    }
+}
+
+await buildModules('planning-worker', ['planning-entry.js']);
+// The offline UI starts the worker by URL. Both are roots even without a static import.
+await buildModules('offline-planner', ['offline-neighbourhood-app.js', 'planning-entry.js'], true);
+console.log('Built the online and offline planning modules from their entry points.');
 
 await import('./build-osm-clipper.mjs');

@@ -7,9 +7,9 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "predev": "node scripts/build-planning-worker.mjs && node scripts/build-map-area.mjs && node scripts/build-offline-neighbourhoods.mjs",
+    "predev": "npm run data:offline",
     "dev": "next dev",
-    "predev:local": "node scripts/build-planning-worker.mjs && node scripts/build-map-area.mjs && node scripts/build-offline-neighbourhoods.mjs",
+    "predev:local": "npm run data:offline",
     "dev:local": "npm run db:up && npm run db:setup && next dev",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
@@ -22,12 +22,12 @@
     "data:city:prepare": "node scripts/prepare-kl-city.mjs",
     "data:city:graph": "node scripts/build-kl-city-bundle.mjs",
     "data:refresh:um": "node scripts/refresh-um-campus.mjs",
-    "data:offline": "node scripts/build-planning-worker.mjs && node scripts/build-map-area.mjs && node scripts/build-offline-neighbourhoods.mjs",
+    "data:offline": "node scripts/build-client-data.mjs",
     "data:map": "node scripts/build-map-area.mjs",
     "data:details": "node scripts/refresh-walking-details.mjs",
     "data:rebuild:um": "node scripts/refresh-um-campus.mjs --osm-file data/um-campus/source/um-campus-osm.json.gz",
     "gis:export": "node scripts/export-gis.mjs",
-    "build": "node scripts/build-planning-worker.mjs && node scripts/build-map-area.mjs && node scripts/build-offline-neighbourhoods.mjs && next build",
+    "build": "npm run data:offline && next build",
     "build:pages": "node scripts/build-pages.mjs",
     "check:pages": "node scripts/check-pages.mjs",
     "preview:pages": "node scripts/serve-pages.mjs",
@@ -37,7 +37,8 @@
     "test": "node --test tests/*.test.mjs",
     "test:integration": "node --test --test-concurrency=1 tests/*.integration.mjs",
     "data:clipper": "node scripts/build-osm-clipper.mjs",
-    "data:osm:refresh": "node scripts/refresh-regional-osm.mjs"
+    "data:osm:refresh": "node scripts/refresh-regional-osm.mjs",
+    "test:pilot-ui": "node scripts/check-pilot-ui.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

@@ -2,7 +2,7 @@ import { isWalkingProfile, type Profile, type PathEdge } from './routing.ts';
 import type { JourneyRoute, WalkingNeeds, WalkingData, VerificationRecord, WalkingAsset } from './walking.ts';
 import type { RouteMonitor } from './usual-routes.ts';
 import type { TrackState } from './walk-tracking.ts';
-import { projectPoint } from './walking-geometry.ts';
+import { projectPoint, type LngLat } from './walking-geometry.ts';
 import { isPilot,type PilotId } from './pilots.ts';
 
 export const LIBRARY_KEY = 'townshipgo:walk-library:v1';
@@ -73,8 +73,11 @@ export function writeLibrary(library: WalkLibrary, storage: Pick<Storage, 'setIt
 
 export function createWalkPack(route: JourneyRoute, profile: Profile, needs: WalkingNeeds, origin: [number, number], edges: PathEdge[], data: WalkingData, now = new Date().toISOString(), networkSnapshot: string | null = null): WalkPack {
     const ids = new Set(route.edge_ids);
-    const facilities = data.assets.filter(a => ['rest','shelter','water','toilet'].includes(a.kind) && (route.rest_stops.some(s => s.id === a.id)
-        || projectPoint(route.coordinates.map(([lat,lng]) => [lng,lat]), [a.lng,a.lat]).distance <= 100));
+    // Stored routes use [lat, lng]. Project nearby facilities onto this one GeoJSON line.
+    const line: LngLat[] = route.coordinates.map(([lat, lng]) => [lng, lat]);
+    const rests = new Set(route.rest_stops.map(stop => stop.id));
+    const facilities = data.assets.filter(a => ['rest','shelter','water','toilet'].includes(a.kind)
+        && (rests.has(a.id) || projectPoint(line, [a.lng, a.lat]).distance <= 100));
     const assets = new Set([route.destination.id, route.entrance.id, ...(route.start_asset_id ? [route.start_asset_id] : []), ...facilities.map(a => a.id), ...(route.errand_stops ?? []).flatMap(stop=>[stop.entrance.id,stop.destination.id])]);
     return { version: 1, id: crypto.randomUUID(), saved_at: now, data_at: data.as_of,area_id:data.area_id??'elmina',dataset_id:data.dataset_id, title: route.errand_stops?.length ? `Errands · ${route.errand_stops.length} stops` : route.return_walk ? `Return walk · ${Math.ceil(route.total_min)} min` : route.destination.name,
         route, profile, needs, origin, network_snapshot_at: networkSnapshot, facilities, edges: edges.filter(e => ids.has(e.id)),
@@ -91,6 +94,11 @@ export function updateRecord(update: ConditionUpdate): VerificationRecord {
 export function withPersonalUpdates(data: WalkingData, updates: ConditionUpdate[], at: string): WalkingData {
     const instant = Date.parse(at);
     const area=data.area_id??'elmina';
-    return { ...data, verifications: [...data.verifications, ...updates.filter(u => (u.area_id??'elmina')===area
-        &&(!u.dataset_id||!data.dataset_id||u.dataset_id===data.dataset_id)&&Date.parse(u.observed_at)<=instant).map(updateRecord)] };
+    const active = updates.filter(update =>
+        (update.area_id ?? 'elmina') === area
+        && (!update.dataset_id || !data.dataset_id || update.dataset_id === data.dataset_id)
+        && Date.parse(update.observed_at) <= instant);
+    // Keep snapshot identity when the planning clock ticks without changing evidence.
+    if (!active.length) return data;
+    return { ...data, verifications: [...data.verifications, ...active.map(updateRecord)] };
 }

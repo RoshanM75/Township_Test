@@ -5,6 +5,8 @@ import { requestArea } from '@/lib/server/pilots';
 import { requireReviewer } from '@/lib/server/reviewer';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-    try { requireReviewer(request); return json({ report: await reviewReport(validateReportId((await params).id),requestArea(request)) }); }
-    catch (error) { return apiError(error); }
+    try {
+        const area=requestArea(request), actor=await requireReviewer(request,'maintain',area);
+        return json({ report: await reviewReport(validateReportId((await params).id),area,actor) });
+    } catch (error) { return apiError(error); }
 }

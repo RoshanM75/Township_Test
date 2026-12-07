@@ -1,3 +1,4 @@
+import { MinPriorityQueue } from './min-priority-queue.ts';
 import { separateExplicitLevels, type WorldWay, type MappedCrossingEndpoints } from './pedestrian-world.ts';
 /**
  * AksesMy routing engine.
@@ -27,6 +28,7 @@ export interface PathEdge {
     mapped_crossing_endpoints?:MappedCrossingEndpoints;
     shared_shade?: boolean;
     path_opening_hours?: string;
+    path_open?: boolean;
     tactile_continuous?: boolean;
     deck_height_m?:number;
     level_connection_checked?:boolean;
@@ -147,6 +149,7 @@ export function slotForHour(hour: number): TimeSlot {
 // Graph helpers
 // ---------------------------------------------------------------------------
 export function buildGraph(nodes: PathNode[], edges: PathEdge[]): Graph {
+    // Remove carriageways and forbidden paths before resolving multi-level junctions.
     ({nodes,edges}=separateExplicitLevels(nodes,edges.filter(e=>e.kind!=='street'&&e.pedestrian_access!==false)));
     const nm = new Map<number, PathNode>();
     for (const rawN of nodes) {
@@ -166,8 +169,6 @@ export function buildGraph(nodes: PathNode[], edges: PathEdge[]): Graph {
     };
 
     for (const rawE of edges) {
-        // Road carriageways and explicitly forbidden edges never enter the walking graph.
-        if (rawE.kind === 'street' || rawE.pedestrian_access === false) continue;
         const id = Number(rawE.id);
         const from_node = Number(rawE.from_node);
         const to_node = Number(rawE.to_node);
@@ -494,43 +495,6 @@ export function evaluateEdge(e: PathEdge, ctx: CostContext): EdgeEval {
 // ---------------------------------------------------------------------------
 // Dijkstra
 // ---------------------------------------------------------------------------
-class MinHeap {
-    private a: Array<[number, number]> = [];
-    get size() { return this.a.length; }
-    push(d: number, n: number) {
-        const a = this.a;
-        a.push([d, n]);
-        let i = a.length - 1;
-        while (i > 0) {
-            const p = (i - 1) >> 1;
-            if (a[p][0] <= a[i][0]) break;
-            [a[p], a[i]] = [a[i], a[p]];
-            i = p;
-        }
-    }
-    pop(): [number, number] | undefined {
-        const a = this.a;
-        if (!a.length) return undefined;
-        const top = a[0];
-        const last = a.pop()!;
-        if (a.length) {
-            a[0] = last;
-            let i = 0;
-            for (; ;) {
-                const l = 2 * i + 1;
-                const r = l + 1;
-                let m = i;
-                if (l < a.length && a[l][0] < a[m][0]) m = l;
-                if (r < a.length && a[r][0] < a[m][0]) m = r;
-                if (m === i) break;
-                [a[m], a[i]] = [a[i], a[m]];
-                i = m;
-            }
-        }
-        return top;
-    }
-}
-
 export interface PathResult {
     nodes: number[];
     edges: PathEdge[];
@@ -554,11 +518,11 @@ export function shortestPath(graph: Graph, from: number, to: number, ctx: CostCo
     const dist = new Map<number, number>([[fromId, 0]]);
     const prev = new Map<number, { node: number; edge: PathEdge }>();
     const done = new Set<number>();
-    const heap = new MinHeap();
-    heap.push(0, fromId);
+    const heap = new MinPriorityQueue<[number, number]>(([cost]) => cost);
+    heap.push([0, fromId]);
 
-    while (heap.size) {
-        const [d, u] = heap.pop()!;
+    for (let entry = heap.pop(); entry; entry = heap.pop()) {
+        const [d, u] = entry;
         if (done.has(u)) continue;
         done.add(u);
         if (u === toId) break;
@@ -575,7 +539,7 @@ export function shortestPath(graph: Graph, from: number, to: number, ctx: CostCo
             if (nd < (dist.get(vId) ?? Infinity)) {
                 dist.set(vId, nd);
                 prev.set(vId, { node: u, edge });
-                heap.push(nd, vId);
+                heap.push([nd, vId]);
             }
         }
     }

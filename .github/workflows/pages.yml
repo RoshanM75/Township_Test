@@ -26,6 +26,11 @@ jobs:
         run: npm ci
       - name: Build and check the interactive static preview
         run: npm run build:pages
+      - name: Test resident, survey, reporting and offline journeys in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pilot-ui" --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          "$RUNNER_TEMP/pilot-ui/node_modules/.bin/playwright" install --with-deps chromium
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/pilot-ui/node_modules/playwright/index.mjs" npm run test:pilot-ui
       - name: Upload compiled site
         uses: actions/upload-pages-artifact@v5.0.0
         with:

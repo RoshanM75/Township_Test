@@ -1,6 +1,19 @@
 export type ResidentLanguage = 'en' | 'ms';
 
 const malay = {
+    'Fields with current evidence': 'Medan dengan bukti semasa', 'Site visits': 'Lawatan tapak',
+    'Photo reviews': 'Semakan foto', 'Operator records': 'Rekod pengendali',
+    'Why this recommendation?': 'Mengapa laluan ini disyorkan?',
+    'Compared with': 'Dibandingkan dengan',
+    'This route had a lower penalty for unchecked conditions.': 'Penalti laluan ini lebih rendah bagi keadaan yang belum disemak.',
+    'A shorter estimated journey contributed most to this recommendation.': 'Anggaran masa perjalanan yang lebih singkat ialah faktor utama cadangan ini.',
+    'Your selected comfort preferences contributed most to this recommendation.': 'Pilihan keselesaan anda ialah faktor utama cadangan ini.',
+    'Less modelled sun exposure contributed most to this recommendation.': 'Anggaran pendedahan cahaya matahari yang lebih rendah ialah faktor utama cadangan ini.',
+    'Less distance with poor or unknown lighting contributed most to this recommendation.': 'Jarak yang lebih pendek di kawasan dengan pencahayaan lemah atau tidak diketahui ialah faktor utama cadangan ini.',
+    'More roof cover during forecast rain contributed most to this recommendation.': 'Laluan berbumbung semasa hujan diramalkan ialah faktor utama cadangan ini.',
+    'The compared options follow the same mapped journey.': 'Pilihan yang dibandingkan menggunakan laluan yang sama pada peta.',
+    'One option qualified for this recommendation.': 'Satu pilihan memenuhi kriteria cadangan ini.',
+    'Two different journeys ranked equally with your settings.': 'Dua perjalanan berbeza mendapat kedudukan yang sama mengikut tetapan anda.',
     'Sidequest walking limit':'Had berjalan Sidequest', 'Review distance limit':'Semak had jarak', 'Remove distance limit':'Buang had jarak',
     'Sidequest':'Sidequest', 'Indoor maps':'Peta dalaman', 'Inside buildings':'Dalam bangunan', 'View indoor map':'Lihat peta dalaman',
     'Find shops and building levels':'Cari kedai dan tingkat bangunan', 'Discover a different nearby place':'Terokai tempat lain berdekatan',
@@ -161,7 +174,7 @@ const malay = {
     'Community routes': 'Laluan komuniti', 'Submit for review': 'Hantar untuk semakan',
     'Save draft on this device': 'Simpan draf pada peranti ini', 'Route name': 'Nama laluan', 'Local notes': 'Nota tempatan',
     'Report a problem': 'Lapor masalah', 'Report issue': 'Lapor masalah', 'Report history': 'Sejarah laporan', 'My reports': 'Laporan saya', 'Area reports': 'Laporan kawasan',
-    'No reports yet.': 'Belum ada laporan.', 'Resolved': 'Diselesaikan', 'Reported': 'Dilaporkan', 'Checked': 'Disemak', 'Fixed': 'Dibaiki', 'Dismissed': 'Ditutup',
+    'No reports yet.': 'Belum ada laporan.', 'Resolved': 'Diselesaikan', 'Reported': 'Dilaporkan', 'Work completed': 'Kerja siap', 'Reinspected': 'Diperiksa semula', 'Linked to another case': 'Dikaitkan dengan kes lain', 'Checked': 'Disemak', 'Fixed': 'Dibaiki', 'Dismissed': 'Ditutup',
     'Saved on this device': 'Disimpan pada peranti ini', 'Blocked path': 'Laluan terhalang', 'Lift out': 'Lif rosak',
     'Broken pavement': 'Laluan rosak', 'Broken light': 'Lampu rosak', 'Missing shade': 'Tiada teduhan',
     'Missing kerb ramp': 'Tiada tanjakan bebendul', 'Incorrect place details': 'Butiran tempat tidak tepat',

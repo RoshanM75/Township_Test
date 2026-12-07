@@ -1,9 +1,9 @@
-import type { JourneyRoute, WalkingData, WalkingAsset, WalkingNeeds, VerificationTarget } from './walking.ts';
+import type { JourneyRoute, WalkingData, WalkingAsset, WalkingNeeds, FieldEvidence } from './walking.ts';
 import type { Profile, PathEdge, HazardReport } from './routing.ts';
 import { requiresStepFreeProfile, indexHazards } from './routing.ts';
 import type { MaintenanceDefect } from './types.ts';
 import { placeHours } from './place-details.ts';
-import { evidenceFor, isConfirmed } from './verification.ts';
+import { edgeCheckLookup, evidenceFor, isConfirmed } from './verification.ts';
 import { assetFacts, arrivalFields, barrierAtAsset, barrierOnEdge, conditionState, edgeRestrictions, observedEdge, requiredEdgeFields, CONDITION_LABELS, type RouteBarrier, type ConditionState } from './route-conditions.ts';
 
 type Counts = Record<ConditionState, number>;
@@ -21,18 +21,22 @@ export function reportsOnJourney(route: JourneyRoute, reports: MaintenanceDefect
 /** Readiness is evidence, not a numerical safety score or an accessibility guarantee. */
 export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: WalkingNeeds, edges: PathEdge[], data: WalkingData, hazards: HazardReport[], reports: MaintenanceDefect[], at = route.arrival_at) {
     const path = new Map(edges.map(edge => [edge.id, edge])), indexed = indexHazards(hazards);
+    const pathChecks = edgeCheckLookup(data.verifications);
     const checks = counts(), barriers: RouteBarrier[] = [];
+    const currentSources = { site_visit: 0, photo_review: 0, operator_record: 0, osm_import: 0 };
     const latestDates: string[] = [], expiryDates: string[] = [];
     const stepStates: ConditionState[] = [];
     const input = { profile, needs, departure_at: route.departure_at };
     const stepFree = needs.step_free || requiresStepFreeProfile(profile);
-    const remember = (type: VerificationTarget, id: string | number, field: string, value?: unknown, estimated = false) => {
-        const evidence = evidenceFor(data.verifications, type, id, at)[field];
+    const remember = (evidence: FieldEvidence | undefined, value?: unknown, estimated = false) => {
         const state = conditionState(evidence, value, estimated);
         checks[state]++;
         if (evidence) {
             latestDates.push(evidence.observed_at);
-            if (state === 'checked' && evidence.valid_until) expiryDates.push(evidence.valid_until);
+            if (state === 'checked') {
+                currentSources[evidence.method]++;
+                if (evidence.valid_until) expiryDates.push(evidence.valid_until);
+            }
         }
         return state;
     };
@@ -40,18 +44,20 @@ export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: W
     for (const id of new Set(route.edge_ids)) {
         const source = path.get(id);
         if (!source) { checks.unknown++; stepStates.push('unknown'); continue; }
-        const edge = observedEdge(source, data.verifications, at);
+        const records = pathChecks(source);
+        const edge = observedEdge(source, records, at);
         const kind = edge.is_crossing ? 'crossing' : 'path';
-        const fields = requiredEdgeFields(edge, input, route.mode, at, data.verifications);
+        const evidence = evidenceFor(records, kind, id, at);
+        const fields = requiredEdgeFields(edge, input, route.mode, at, records);
         for (const field of new Set([...fields, 'has_steps', ...(edge.is_crossing ? ['has_kerb_ramp'] : [])])) {
             const value = (edge as unknown as Record<string,unknown>)[field];
-            const state = remember(kind, id, field, value, (field.startsWith('shade_') && edge.shade_source !== 'audited') || (field === 'lit_ratio' && edge.lighting_source !== 'audited'));
+            const state = remember(evidence[field], value, (field.startsWith('shade_') && edge.shade_source !== 'audited') || (field === 'lit_ratio' && edge.lighting_source !== 'audited'));
             if (field === 'has_steps' || field === 'has_kerb_ramp') {
                 stepStates.push(state);
                 if ((field === 'has_steps' && value === true) || (field === 'has_kerb_ramp' && value === false)) knownSteps = true;
             }
         }
-        barriers.push(...edgeRestrictions(edge, { ...input, departure_at: at }, data.verifications, route.mode, indexed.get(id) ?? []).map(issue => barrierOnEdge(edge, issue)));
+        barriers.push(...edgeRestrictions(edge, { ...input, departure_at: at }, records, route.mode, indexed.get(id) ?? []).map(issue => barrierOnEdge(edge, issue)));
     }
     const assets = new Map(data.assets.map(asset => [asset.id, asset]));
     const entrance = assets.get(route.entrance.id);
@@ -65,10 +71,11 @@ export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: W
         if (current) requiredAssets.set(current.id, current);
         else checks.unknown++;
     }
+    const entranceFacts = entrance && assetFacts(entrance, data, at);
     for (const asset of requiredAssets.values()) {
-        const { values, evidence } = assetFacts(asset, data, at);
+        const { values, evidence } = asset === entrance && entranceFacts ? entranceFacts : assetFacts(asset, data, at);
         for (const field of new Set([...arrivalFields(asset, input, !!evidence.lift_available), 'step_free'])) {
-            const state = remember(asset.kind === 'entrance' ? 'entrance' : 'facility', asset.id, field, values[field]);
+            const state = remember(evidence[field], values[field]);
             if (field === 'step_free' || field === 'lift_available') {
                 stepStates.push(state);
                 if (values[field] === false) knownSteps = true;
@@ -84,22 +91,22 @@ export function journeyReadiness(route: JourneyRoute, profile: Profile, needs: W
     }
     const currentDestination = assets.get(route.destination.id) ?? route.destination;
     const hours = route.return_walk || route.community_id || route.errand_stops ? null : placeHours(currentDestination, route.arrival_at, data.verifications);
-    const lift = entrance ? assetFacts(entrance, data, at).evidence.lift_available : undefined;
-    const liftMapped = entrance ? assetFacts(entrance, data, at).values.lift_available : undefined;
+    const lift = entranceFacts?.evidence.lift_available;
+    const liftMapped = entranceFacts?.values.lift_available;
     const reportsHere = reportsOnJourney(route, reports).filter(r => r.status !== 'fixed' && !r.dismissed_at && r.kind !== 'check_requested');
     const pendingFields = Object.entries(checks).filter(([state]) => state !== 'checked').reduce((sum, [, n]) => sum + n, 0);
     // Never certify step-free end-to-end when the path start is an approximate connection.
     const approximateStart = route.steps?.[0]?.kind === 'connection';
     return {
-        checks, pendingFields, barriers: barriers.slice(0, 8), activeReports: reportsHere,
+        checks, currentSources, pendingFields, barriers: barriers.slice(0, 8), activeReports: reportsHere,
         stepFree: knownSteps ? 'barriers' as const : stepStates.length > 0 && stepStates.every(s => s === 'checked') && !approximateStart && !route.community_id
             ? 'checked' as const : 'needs-checking' as const,
-        hours, lift: { state: conditionState(lift, liftMapped), value: lift?.value ?? liftMapped },
+        hours, lift: { state: conditionState(lift, liftMapped), value: liftMapped },
         lastObservation: latestDates.sort().at(-1) ?? null,
         nextReview: expiryDates.sort()[0] ?? null,
         mappedCoverPercent: route.length_m > 0 ? Math.round(Math.max(0, Math.min(1, 1 - route.unsheltered_m / route.length_m)) * 100) : 0,
         incomplete: route.suitability !== 'green' || pendingFields > 0 || reportsHere.length > 0 || barriers.length > 0,
-        entranceChecked: !!entrance && isConfirmed(assetFacts(entrance, data, at).evidence, 'path_connection') && assetFacts(entrance, data, at).values.path_connection === true,
+        entranceChecked: !!entranceFacts && isConfirmed(entranceFacts.evidence, 'path_connection') && entranceFacts.values.path_connection === true,
         routeLabels: CONDITION_LABELS,
     };
 }

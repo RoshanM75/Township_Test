@@ -1,4 +1,4 @@
-import { evidenceFor, malaysiaHour } from './verification.ts';
+import { checksByTarget, evidenceFor, malaysiaHour } from './verification.ts';
 import { slotForHour, type PathEdge } from './routing.ts';
 import type { SolarModel, ShadeReading } from './solar-shade.ts';
 import type { JourneyStep, WalkingAsset, VerificationRecord } from './walking.ts';
@@ -22,15 +22,8 @@ type ShadeProbe = (point: LngLat, at: number) => ShadeReading;
 const unknown: ShadeReading = { condition: 'unknown', source: 'unknown' };
 
 export function groupShadeChecks(records: VerificationRecord[]) {
-    const grouped = new Map<string, VerificationRecord[]>();
-    for (const record of records) {
-        if (!Object.keys(record.attributes).some(key => key.startsWith('shade_') || key === 'covered' || key === 'sheltered' || key==='deck_height_m')) continue;
-        const key = `${record.target_type}:${record.target_id}`;
-        const current = grouped.get(key);
-        if (current) current.push(record);
-        else grouped.set(key, [record]);
-    }
-    return grouped;
+    return checksByTarget(records.filter(record => Object.keys(record.attributes).some(field =>
+        field.startsWith('shade_') || field === 'covered' || field === 'sheltered' || field === 'deck_height_m')));
 }
 
 export function pathShade(edge: PathEdge, records: VerificationRecord[], at: number, point: LngLat, model: SolarModel): ShadeReading {

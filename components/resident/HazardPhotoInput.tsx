@@ -1,8 +1,15 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { Camera, Loader2, Sparkles, X } from 'lucide-react';
-import { HYPOTHESIS_TEMPLATE, PHOTO_PROMPTS, readPhotoScores, type PhotoReading, type PhotoScore } from '@/lib/photo-hazard';
+import { Camera, Loader2, X } from 'lucide-react';
+import { HYPOTHESIS_TEMPLATE, PHOTO_PROMPTS, readCompletePhotoScores, type PhotoScore } from '@/lib/photo-hazard';
+import { auditCues, cueDescription, checkLabel, auditDeviceReading, parseAuditDecision, suggestedChecks, type AuditCue, type AuditDecision, type DraftSource } from '@/lib/accessibility-audit';
+import type { VerificationTarget } from '@/lib/walking';
+import type { PilotId } from '@/lib/pilots';
+import type { HazardKind } from '@/lib/routing';
+import { IS_PAGES_PREVIEW, sitePath } from '@/lib/site';
+import { useReviewerKey } from '@/components/review/ReviewerAccess';
+import AuditVoiceNote from './AuditVoiceNote';
 import { residentText, type ResidentLanguage } from '@/lib/resident-language';
 
 /* The model runs in the browser through transformers.js. It is loaded from a CDN at runtime
@@ -60,96 +67,123 @@ function shrinkPhoto(file: File, maxSide = 448): Promise<string> {
     });
 }
 
-type State =
-    | { phase: 'empty' }
-    | { phase: 'loading'; percent: number | null }
-    | { phase: 'analysing' }
-    | { phase: 'done'; reading: PhotoReading }
-    | { phase: 'failed'; message: string; withPhoto: boolean; reason?: string };
+type State = {phase: 'ready'} | {phase: 'loading'; progress?: number} | {phase: 'analysing'}
+    | {phase: 'done'; decision: AuditDecision; source: DraftSource; score?: number} | {phase: 'failed'; message: string};
 
 interface Props {
-    photo: string | null;
-    onPhoto: (photo: string | null) => void;
-    /** Called with the model's reading so the form can choose a category and fill in details. */
-    onReading: (reading: PhotoReading) => void;
-    kindLabel: (kind: PhotoReading['kind']) => string;
-    language?: ResidentLanguage;
+    photo: string | null; onPhoto: (photo: string | null) => void;
+    onUse: (cue: AuditCue, source: DraftSource) => void;
+    onNote: (text: string) => void;
+    kindLabel: (kind: HazardKind) => string;
+    target: VerificationTarget; area: PilotId; language: ResidentLanguage;
+    keep: boolean; onKeep: (keep: boolean) => void;
 }
 
-export default function HazardPhotoInput({ photo, onPhoto, onReading, kindLabel, language = 'en' }: Props) {
+export default function HazardPhotoInput({photo, onPhoto, onUse, onNote, kindLabel, target, area, language, keep, onKeep}: Props) {
     const inputId = useId();
     const inputRef = useRef<HTMLInputElement>(null);
-    const runRef = useRef(0);
-    const [state, setState] = useState<State>({ phase: 'empty' });
-    // When the form clears the photo (for example after saving), stop any reading still in progress.
-    useEffect(() => { if (!photo) runRef.current++; }, [photo]);
-    // Messages about a photo only make sense while that photo is attached.
-    const shown: State = photo || (state.phase === 'failed' && !state.withPhoto) ? state : { phase: 'empty' };
+    const run = useRef(0);
+    const controller = useRef<AbortController | null>(null);
+    const [state, setState] = useState<State>({phase: 'ready'});
+    const [consent, setConsent] = useState(false);
+    const [token] = useReviewerKey(area);
+    const [cloud, setCloud] = useState({photo: false, speech: false});
+    const say = (en: string, ms: string) => language === 'ms' ? ms : en;
+    const busy = state.phase === 'loading' || state.phase === 'analysing';
+    useEffect(() => {
+        if (IS_PAGES_PREVIEW || !token) return;
+        const probe = new AbortController();
+        void fetch(sitePath(`/api/audit-assistance?area=${area}`), {signal: probe.signal, cache: 'no-store', headers: {Authorization: `Bearer ${token}`}})
+            .then(response => response.ok ? response.json() : null).then(value => {
+                if (!probe.signal.aborted && value) setCloud({photo: value.photo === true, speech: value.speech === true});
+            }).catch(() => {});
+        return () => probe.abort();
+    }, [area, token]);
+    useEffect(() => () => { run.current++; controller.current?.abort(); }, []);
 
+    function reset() {
+        controller.current?.abort(); setConsent(false); onKeep(false); setState({phase: 'ready'});
+        return ++run.current;
+    }
     async function choose(file: File | undefined) {
         if (!file) return;
-        const run = ++runRef.current;
-        let shrunk: string;
-        try { shrunk = await shrinkPhoto(file); }
-        catch (error) { setState({ phase: 'failed', withPhoto: false, message: error instanceof Error ? error.message : 'Could not open the photo.' }); return; }
-        onPhoto(shrunk);
-        setState({ phase: 'loading', percent: null });
+        const id = reset();
         try {
-            const classify = await loadClassifier(percent => { if (runRef.current === run) setState({ phase: 'loading', percent }); });
-            if (runRef.current !== run) return;
-            setState({ phase: 'analysing' });
-            const scores = await classify(shrunk, PHOTO_PROMPTS.map(prompt => prompt.label), { hypothesis_template: HYPOTHESIS_TEMPLATE });
-            if (runRef.current !== run) return;
-            const reading = readPhotoScores(scores);
-            setState({ phase: 'done', reading });
-            onReading(reading);
-        } catch (error) {
-            console.error('[TownshipGo] photo reader failed', error);
-            const reason = error instanceof Error ? error.message : String(error);
-            if (runRef.current === run) setState({ phase: 'failed', withPhoto: true, reason: reason.slice(0, 160),
-                message: 'The photo is attached, but it could not be analysed here. Choose the category yourself.' });
+            if (file.size > 15_000_000 || !file.type.startsWith('image/')) throw Error();
+            const shrunk = await shrinkPhoto(file);
+            if (run.current === id) onPhoto(shrunk);
+        } catch { if (run.current === id) setState({phase: 'failed', message: say('Choose an image smaller than 15 MB, or type your observation.', 'Pilih imej di bawah 15 MB atau taip pemerhatian anda.')}); }
+    }
+    async function analyse(source: DraftSource) {
+        if (!photo || busy || (source === 'foundry' && (!consent || !cloud.photo || !token))) return;
+        const id = ++run.current;
+        const abort = new AbortController();
+        controller.current = abort;
+        setState({phase: 'loading'});
+        try {
+            if (source === 'foundry') {
+                const blob = await (await fetch(photo, {signal: abort.signal})).blob();
+                const response = await fetch(sitePath(`/api/audit-assistance?area=${area}&mode=photo`), {
+                    method: 'POST', signal: abort.signal, headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg', 'X-Audit-Consent': 'send-this-file-v1'}, body: blob});
+                const result = await response.json();
+                if (!response.ok) throw Error();
+                const decision = parseAuditDecision(result.decision);
+                if (run.current === id) setState({phase: 'done', source, decision});
+            } else {
+                const classify = await loadClassifier(progress => { if (run.current === id) setState({phase: 'loading', progress}); });
+                if (run.current !== id) return;
+                setState({phase: 'analysing'});
+                const scores = await classify(photo, PHOTO_PROMPTS.map(prompt => prompt.label), { hypothesis_template: HYPOTHESIS_TEMPLATE });
+                const reading = readCompletePhotoScores(scores);
+                if (run.current === id) setState({phase: 'done', source, decision: auditDeviceReading(reading), score: reading.confidence});
+            }
+        } catch {
+            if (run.current === id) setState({phase: 'failed', message: say('Photo assistance is unavailable. Choose a category and type what you observed.', 'Bantuan foto tidak tersedia. Pilih kategori dan taip pemerhatian anda.')});
         }
     }
-
-    function clear() {
-        runRef.current++;
-        onPhoto(null);
-        setState({ phase: 'empty' });
-        if (inputRef.current) inputRef.current.value = '';
-    }
-
-    return (
-        <div className="tg-photo">
-            <p className="tg-label">{residentText(language, 'Photo (optional)')}</p>
-            <div className="tg-photo-row">
-                {photo ? (
-                    <div className="tg-photo-thumb">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- local data URL preview */}
-                        <img src={photo} alt="Your hazard photo" />
-                        <button type="button" onClick={clear} aria-label={residentText(language, 'Remove photo')}><X size={17} aria-hidden /></button>
-                    </div>
-                ) : (
-                    <label htmlFor={inputId} className="tg-photo-add">
-                        <Camera size={22} aria-hidden />
-                        <span>{residentText(language, 'Add photo')}</span>
-                    </label>
-                )}
-                <input ref={inputRef} id={inputId} type="file" accept="image/*" className="sr-only"
-                    onChange={event => void choose(event.target.files?.[0])} />
-                <div className="tg-photo-status" role="status" aria-live="polite">
-                    {shown.phase === 'empty' && <p className="tg-small"><Sparkles size={14} aria-hidden /> Add a photo and we’ll fill in the hazard type and details for you.</p>}
-                    {shown.phase === 'loading' && <p className="tg-small"><Loader2 size={14} className="tg-spin" aria-hidden />
-                        {shown.percent === null ? 'Preparing photo reader…' : `Downloading photo reader (first time only) ${Math.round(shown.percent)}%`}</p>}
-                    {shown.phase === 'analysing' && <p className="tg-small"><Loader2 size={14} className="tg-spin" aria-hidden /> Reading your photo…</p>}
-                    {shown.phase === 'done' && (shown.reading.kind
-                        ? <p className="tg-small"><Sparkles size={14} aria-hidden />
-                            {shown.reading.confident ? 'Looks like' : 'Might be'} <strong>{kindLabel(shown.reading.kind)}</strong> ({Math.round(shown.reading.confidence * 100)}%).
-                            {shown.reading.confident ? ' Details filled in below. Edit them if needed.' : ' Check the category before sending.'}</p>
-                        : <p className="tg-small">We couldn’t spot a footpath hazard in this photo. Choose the category yourself.</p>)}
-                    {shown.phase === 'failed' && <p className="tg-small">{shown.message}
-                        {shown.reason && <span className="tg-photo-reason">Reason: {shown.reason}</span>}</p>}
-                </div>
-            </div>
+    const decision = state.phase === 'done' ? state.decision : undefined;
+    const cue = decision?.cue;
+    const checks = cue ? suggestedChecks(cue, target) : [];
+    const abstentions = {
+        clear_view: '', multiple_interpretations: say('Several categories fit this image.', 'Beberapa kategori sepadan dengan imej ini.'),
+        poor_view: say('The feature is difficult to see.', 'Ciri ini sukar dilihat.'),
+        unrelated_image: say('No clear infrastructure feature was identified.', 'Tiada ciri infrastruktur yang jelas dikenal pasti.'),
+        identifying_details: say('This image may show a person or identifying detail. Remove it and use a closer infrastructure-only image.', 'Imej ini mungkin menunjukkan identiti seseorang. Gunakan imej prasarana sahaja.'),
+    };
+    return <div className="tg-photo tg-stack">
+        <p className="tg-label">{residentText(language, 'Photo (optional)')}</p>
+        <p className="tg-small">{say('Photograph public infrastructure only. Leave out faces, vehicle plates and private details.', 'Ambil gambar prasarana awam sahaja. Elakkan wajah, nombor plat dan maklumat peribadi.')}</p>
+        {photo ? <div className="tg-photo-thumb">
+            {/* eslint-disable-next-line @next/next/no-img-element -- local metadata-free thumbnail */}
+            <img src={photo} alt={say('Selected infrastructure photo', 'Foto prasarana dipilih')} />
+            <button type="button" aria-label={residentText(language, 'Remove photo')} onClick={() => { reset(); onPhoto(null); if (inputRef.current) inputRef.current.value = ''; }}><X size={17} aria-hidden /></button>
+        </div> : <button type="button" className="tg-photo-add" onClick={() => inputRef.current?.click()}><Camera size={21} aria-hidden />{residentText(language, 'Add photo')}</button>}
+        <input ref={inputRef} id={inputId} type="file" accept="image/*" aria-label={residentText(language, 'Add photo')} hidden onChange={event => void choose(event.target.files?.[0])}/>
+        {photo && <>
+            <button type="button" className="tg-btn" disabled={busy} onClick={() => analyse('device')}>{say('Suggest checks on this device', 'Cadangkan semakan pada peranti ini')}</button>
+            <p className="tg-small">{say('First use downloads a model. The photo stays on this device during this check.', 'Penggunaan pertama memuat turun model. Foto kekal pada peranti semasa semakan ini.')}</p>
+            {cloud.photo && token && <details className="tg-details"><summary>{say('Microsoft Foundry photo assistance', 'Bantuan foto Microsoft Foundry')}</summary>
+                <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/> {say('I have permission to send this resized infrastructure photo to the configured Microsoft service for analysis.', 'Saya mempunyai kebenaran untuk menghantar foto prasarana ini ke perkhidmatan Microsoft bagi analisis.')}</label>
+                <button type="button" disabled={!consent || busy} className="tg-btn" onClick={() => analyse('foundry')}>{say('Send this photo for analysis', 'Hantar foto ini untuk analisis')}</button>
+            </details>}
+            <label className="tg-small"><input type="checkbox" checked={keep} onChange={e => onKeep(e.target.checked)}/> {say('Keep a photo copy in my device report history until I remove it.', 'Simpan salinan foto dalam sejarah laporan peranti sehingga saya memadamkannya.')}</label>
+        </>}
+        <div aria-live="polite" role="status">
+            {busy && <p className="tg-small"><Loader2 aria-hidden size={15} className="tg-spin"/> {say('Reading photo…', 'Menganalisis foto…')}{state.phase === 'loading' && state.progress !== undefined && ` ${Math.round(state.progress)}%`}</p>}
+            {state.phase === 'failed' && <p className="tg-note">{state.message}</p>}
+            {decision && !cue && <p className="tg-note">{abstentions[decision.reason]} {say('Choose a category manually.', 'Pilih kategori secara manual.')}</p>}
         </div>
-    );
+        {cue && state.phase === 'done' && <div className="tg-card tg-stack">
+            <strong>{say('Review suggestion', 'Semak cadangan')} · {kindLabel(auditCues[cue].kind)}</strong>
+            <p>{cueDescription(cue, language)}</p>
+            {state.score !== undefined && <p className="tg-small">{say('Relative model score', 'Skor relatif model')} {state.score.toFixed(2)} · {say('uncalibrated', 'tidak ditentukur')}</p>}
+            {checks.length > 0 && <div><strong>{say('Check on site', 'Semak di lokasi')}</strong><ul className="list-disc pl-5">{checks.map(field => <li key={field.key}>{checkLabel(field, language)}</li>)}</ul></div>}
+            <button type="button" className="tg-btn" onClick={() => onUse(cue, state.source)}>{say('Use in editable report', 'Guna dalam laporan boleh sunting')}</button>
+        </div>}
+        {state.phase === 'done' && <details className="tg-details"><summary>{say('Evaluation record', 'Rekod penilaian')}</summary>
+            <p className="tg-small">{say('Copy the decision into the prediction file for your independent evaluation. The record contains no photo or location.', 'Salin keputusan ke fail ramalan untuk penilaian bebas. Rekod tiada foto atau lokasi.')}</p>
+            <code className="break-all">{JSON.stringify(state.decision)}</code>
+        </details>}
+        {cloud.speech && token && <AuditVoiceNote area={area} language={language} token={token} onNote={onNote}/>}
+    </div>;
 }
